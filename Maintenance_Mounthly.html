@@ -220,6 +220,15 @@
       width: 7px; height: 7px; border-radius: 50%; background: var(--green);
       box-shadow: 0 0 8px var(--green); animation: pulse 1.5s infinite;
     }
+    .ready-pill {
+      font-size: 10px;
+      font-weight: 600;
+      color: #fde047;
+      background: rgba(234, 179, 8, 0.14);
+      border: 1px solid rgba(234, 179, 8, 0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
 
     @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
 
@@ -439,7 +448,8 @@
   <!-- FOOTER -->
   <footer class="dashboard-footer">
     <div><strong>NOP MALANG - MBOIS</strong> | Better Connectivity for a Greater Indonesia</div>
-    <div style="display:flex; align-items:center; gap:16px;">
+    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+      <span class="ready-pill" id="jsonReadyBadge">JSON Ready (0 File Dibaca)</span>
       <span class="live-indicator"><span class="live-dot"></span> Live Data</span>
       <span><strong>Telkom Indonesia</strong> <em style="font-size:10px; color:#94a3b8;">the world in your hand</em></span>
     </div>
@@ -449,7 +459,7 @@
 
 <script>
   const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxXJF8-Uw33JcFixj1x5bj63hAprpbCQYT2aFsag80bIs6b-VDQUT0Qos_eRTtLlPIt/exec';
-  const CACHE_KEY = 'enom_malang_dashboard_json_cache_v3';
+  const CACHE_KEY = 'enom_malang_dashboard_json_cache_v4';
 
   let allRecords = [];
   let masterClusters = [];
@@ -475,9 +485,10 @@
     if (!s) return false;
     const isBelum =
       s.includes('ASSIGN') ||
+      s.includes('ASSING') ||
       s.includes('IN PROGRESS') ||
       s.includes('INPROGRES') ||
-      s.includes('PROGRESS') ||
+      s.includes('PROGRES') ||
       s === 'NEW' ||
       /\bNEW\b/.test(s);
     return !isBelum;
@@ -487,12 +498,13 @@
     return (records || []).map(r => {
       const siteId = String(r.siteId || '');
       const siteName = String(r.siteName || '');
-      const ticketNo = String(r.ticketNo || '');
+      const ticketNo = String(r.ticketNo || r.ticketNumber || '');
       const cluster = String(r.cluster || '');
-      const ticketStatus = String(r.ticketStatus || '');
+      const ticketStatus = String(r.ticketStatus || r.status || '');
       const category = String(r.category || '');
+      const submitDate = String(r.submitDate || r.date || '');
       return {
-        ...r, siteId, siteName, ticketNo, cluster, ticketStatus, category,
+        ...r, siteId, siteName, ticketNo, cluster, ticketStatus, category, submitDate,
         _isDone: isCompletedTicket(ticketStatus),
         _siteLower: (siteId + ' ' + siteName).toLowerCase(),
         _ticketLower: ticketNo.toLowerCase(),
@@ -623,6 +635,12 @@
   function applyDashboardPayload(data) {
     allRecords = normalizeRecords(data.records);
     masterClusters = (data.clusters && data.clusters.length > 0) ? data.clusters : Array.from(new Set(allRecords.map(r => r.cluster))).sort();
+
+    const readyEl = document.getElementById('jsonReadyBadge');
+    if (readyEl) {
+      const fileCount = data.totalFilesRead ?? (data.files && data.files.totalFilesRead) ?? 0;
+      readyEl.textContent = data.readyText || `JSON Ready (${fileCount} File Dibaca)`;
+    }
 
     buildColumnFilterOptions();
     applyFilters();
@@ -837,9 +855,9 @@
   function getStatusBadge(st) {
     const s = String(st || '').toUpperCase().replace(/\s+/g, ' ').trim();
     let cls = 'st-closed';
-    if (!s) cls = 'st-other';
-    else if (s.includes('PROGRESS') || s.includes('INPROGRES')) cls = 'st-progress';
-    else if (s.includes('ASSIGN')) cls = 'st-submitted';
+    if (!s || s === '-') cls = 'st-other';
+    else if (s.includes('PROGRES')) cls = 'st-progress';
+    else if (s.includes('ASSIGN') || s.includes('ASSING')) cls = 'st-submitted';
     else if (s === 'NEW' || /\bNEW\b/.test(s)) cls = 'st-new';
     return `<span class="status-badge ${cls}">${escapeHtml(st || '-')}</span>`;
   }
@@ -910,7 +928,7 @@
 
   initCharts();
   hydrateFromCache();
-  loadFromDrive(false);
+  loadFromDrive(true);
 </script>
 </body>
 </html>
