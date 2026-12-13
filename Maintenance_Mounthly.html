@@ -459,7 +459,7 @@
 
 <script>
   const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxXJF8-Uw33JcFixj1x5bj63hAprpbCQYT2aFsag80bIs6b-VDQUT0Qos_eRTtLlPIt/exec';
-  const CACHE_KEY = 'enom_malang_dashboard_json_cache_v4';
+  const CACHE_KEY = 'enom_malang_dashboard_json_cache_v5';
 
   let allRecords = [];
   let masterClusters = [];
@@ -634,7 +634,11 @@
 
   function applyDashboardPayload(data) {
     allRecords = normalizeRecords(data.records);
-    masterClusters = (data.clusters && data.clusters.length > 0) ? data.clusters : Array.from(new Set(allRecords.map(r => r.cluster))).sort();
+    const rawClusters = (data.clusters && data.clusters.length > 0)
+      ? data.clusters
+      : Array.from(new Set(allRecords.map(r => r.cluster))).sort();
+
+    masterClusters = rawClusters.filter(c => c && c !== 'MALANG KOTA');
 
     const readyEl = document.getElementById('jsonReadyBadge');
     if (readyEl) {
