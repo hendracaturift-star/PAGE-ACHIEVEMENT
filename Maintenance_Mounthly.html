@@ -85,17 +85,17 @@
     .card-sub-badge { font-size: 9.5px; color: #cbd5e1; background: rgba(255,255,255,0.07); padding: 2px 7px; border-radius: 4px; }
 
     .trend-month-select {
-      background: rgba(11, 18, 33, 0.85);
-      border: 1px solid rgba(96, 165, 250, 0.35);
-      color: #e2e8f0;
-      font-size: 10px;
+      background: rgba(11, 18, 33, 0.88);
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      color: #f8fafc;
+      font-size: 10.5px;
       font-weight: 600;
-      padding: 2px 8px;
+      padding: 3px 9px;
       border-radius: 5px;
       outline: none;
       cursor: pointer;
     }
-    .trend-month-select:focus { border-color: #60a5fa; }
+    .trend-month-select:focus { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25); }
 
     .kpi-grid {
       width: 100%; display: grid;
@@ -269,7 +269,10 @@
   <div id="viewMaintenance" style="display: flex; flex-direction: column; gap: 12px;">
     <section class="kpi-grid">
       <div class="card">
-        <div class="card-title">TOTAL SITE MAINTENANCE</div>
+        <div class="card-header" style="margin-bottom:2px;">
+          <div class="card-title">TOTAL SITE MAINTENANCE</div>
+          <span class="card-sub-badge" id="badgeMonthSite">-</span>
+        </div>
         <div class="kpi-main-row">
           <div class="kpi-icon-box" style="background: rgba(59,130,246,0.18); color: #60a5fa;">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -285,7 +288,10 @@
       </div>
 
       <div class="card">
-        <div class="card-title">TOTAL MAINTENANCE GENSET</div>
+        <div class="card-header" style="margin-bottom:2px;">
+          <div class="card-title">TOTAL MAINTENANCE GENSET</div>
+          <span class="card-sub-badge" id="badgeMonthGenset">-</span>
+        </div>
         <div class="kpi-main-row">
           <div class="kpi-icon-box" style="background: rgba(245,158,11,0.2); color: #fbbf24;">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
@@ -301,7 +307,10 @@
       </div>
 
       <div class="card">
-        <div class="card-title">TOTAL RH VISIT</div>
+        <div class="card-header" style="margin-bottom:2px;">
+          <div class="card-title">TOTAL RH VISIT</div>
+          <span class="card-sub-badge" id="badgeMonthRh">-</span>
+        </div>
         <div class="kpi-main-row">
           <div class="kpi-icon-box" style="background: rgba(6,182,212,0.2); color: #22d3ee;">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
@@ -319,7 +328,7 @@
       <div class="card">
         <div class="card-header" style="margin-bottom:6px;">
           <div class="card-title">ACHIVE MAINTENANCE</div>
-          <span class="card-sub-badge">Global Done (All File)</span>
+          <span class="card-sub-badge" id="badgeMonthAch">Done</span>
         </div>
         <div class="cluster-progress-list" id="achieveClusterList"></div>
       </div>
@@ -327,6 +336,7 @@
       <div class="card">
         <div class="card-header" style="margin-bottom:6px;">
           <div class="card-title">DISTRIBUTION MAINTENANCE</div>
+          <span class="card-sub-badge" id="badgeMonthDist">-</span>
         </div>
         <div class="donut-grid">
           <div class="donut-box">
@@ -347,7 +357,7 @@
       <div class="card">
         <div class="card-header" style="margin-bottom:6px;">
           <div class="card-title">ON MONITOR</div>
-          <span class="card-sub-badge">Global Belum (All File)</span>
+          <span class="card-sub-badge" id="badgeMonthMon">Belum</span>
         </div>
         <div class="cluster-progress-list" id="rhClusterList"></div>
       </div>
@@ -452,7 +462,7 @@
         <div class="card-header">
           <div class="card-title">TRAFFIC TREN SUBMIT HARIAN</div>
           <div style="display:flex; align-items:center; gap:6px;">
-            <select id="trendMonthSelect" class="trend-month-select" onchange="onTrendMonthChange(this.value)" title="Pilih Bulan Kalender"></select>
+            <select id="trendMonthSelect" class="trend-month-select" onchange="onGlobalMonthChange(this.value)" title="Filter Bulan (Berlaku untuk Semua Card)"></select>
             <span class="card-sub-badge" id="trendSubtitle">Full Tanggal Sebulan</span>
           </div>
         </div>
@@ -461,7 +471,7 @@
         </div>
         <div class="table-footer" style="margin-top: 10px;">
           <span id="trendInfoCount">Total 0 Submit pada Bulan Ini</span>
-          <span style="color: var(--cyan); font-weight: 600;">Kalender Full 1 Bulan</span>
+          <span style="color: var(--cyan); font-weight: 600;">Filter Global Semua Card</span>
         </div>
       </div>
     </section>
@@ -489,8 +499,6 @@
   let donutRcChart = null;
   let trendSubmitChartInstance = null;
   let searchDebounceTimer = null;
-  let selectedTrendMonth = ''; // Format YYYY-MM
-  let latestDateStatsMap = {};
 
   let colFilters = { category: 'ALL', site: '', cluster: 'ALL', ticket: '', status: 'ALL' };
   let colSort = { field: null, dir: 'asc' };
@@ -499,6 +507,19 @@
     'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
     'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
   ];
+
+  const MONTH_SHORT_ID = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+  ];
+
+  function getCurrentMonthYm() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  // Default langsung ke bulan berjalan saat ini
+  let selectedGlobalMonth = getCurrentMonthYm();
 
   // Plugin kustom Chart.js untuk menampilkan angka jumlah submit langsung di atas titik tanggal (> 0)
   const submitDataLabelsPlugin = {
@@ -522,7 +543,6 @@
           const x = element.x;
           const y = element.y - 6;
 
-          // Outline gelap tipis agar angka tetap terbaca jelas jika garis berdekatan
           ctx.lineWidth = 3;
           ctx.strokeStyle = 'rgba(8, 13, 25, 0.88)';
           ctx.strokeText(label, x, y);
@@ -543,6 +563,33 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function normalizeDateStr(dStr) {
+    const parts = String(dStr || '').trim().split(/[-/]/);
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      }
+      if (parts[2].length === 4) {
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+    return '';
+  }
+
+  function formatMonthLabel(ym) {
+    if (ym === 'ALL') return 'Semua Bulan';
+    const [y, m] = ym.split('-');
+    const idx = parseInt(m, 10) - 1;
+    return (MONTH_NAMES_ID[idx] || m) + ' ' + y;
+  }
+
+  function formatMonthShortBadge(ym) {
+    if (ym === 'ALL') return 'Semua Bulan';
+    const [y, m] = ym.split('-');
+    const idx = parseInt(m, 10) - 1;
+    return (MONTH_SHORT_ID[idx] || m) + ' ' + y;
   }
 
   function isCompletedTicket(statusStr) {
@@ -567,9 +614,19 @@
       const cluster = String(r.cluster || '');
       const ticketStatus = String(r.ticketStatus || r.status || '');
       const category = String(r.category || '');
-      const submitDate = String(r.submitDate || r.date || '');
+      const normDate = normalizeDateStr(r.submitDate || r.date || '');
+      const submitYm = normDate ? normDate.slice(0, 7) : '';
+
       return {
-        ...r, siteId, siteName, ticketNo, cluster, ticketStatus, category, submitDate,
+        ...r,
+        siteId,
+        siteName,
+        ticketNo,
+        cluster,
+        ticketStatus,
+        category,
+        submitDate: normDate,
+        _submitYm: submitYm,
         _isDone: isCompletedTicket(ticketStatus),
         _siteLower: (siteId + ' ' + siteName).toLowerCase(),
         _ticketLower: ticketNo.toLowerCase(),
@@ -606,7 +663,50 @@
     }
   }
 
-  function buildColumnFilterOptions() {
+  function refreshMonthDropdownOptions() {
+    const currentYm = getCurrentMonthYm();
+    const monthSet = new Set([currentYm]);
+
+    for (let i = 0; i < allRecords.length; i++) {
+      if (allRecords[i]._submitYm) {
+        monthSet.add(allRecords[i]._submitYm);
+      }
+    }
+
+    const availableMonths = Array.from(monthSet).sort();
+
+    if (!selectedGlobalMonth || (selectedGlobalMonth !== 'ALL' && !availableMonths.includes(selectedGlobalMonth))) {
+      selectedGlobalMonth = currentYm;
+    }
+
+    const monthSelectEl = document.getElementById('trendMonthSelect');
+    if (monthSelectEl) {
+      const monthOptionsHtml = availableMonths
+        .map(ym => `<option value="${ym}" ${ym === selectedGlobalMonth ? 'selected' : ''}>${formatMonthLabel(ym)}</option>`)
+        .join('');
+      const allOptionHtml = `<option value="ALL" ${selectedGlobalMonth === 'ALL' ? 'selected' : ''}>Semua Bulan</option>`;
+      monthSelectEl.innerHTML = monthOptionsHtml + allOptionHtml;
+    }
+  }
+
+  function onGlobalMonthChange(ym) {
+    selectedGlobalMonth = ym;
+    applyFilters();
+  }
+
+  // Tiket yang masuk dalam scope bulan aktif:
+  // - Jika 'ALL': semua tiket masuk
+  // - Jika bulan berjalan dipilih: tiket dengan tanggal bulan berjalan + tiket aktif yang belum memiliki tanggal submit
+  // - Jika bulan lain dipilih: tiket yang tanggal submit-nya pada bulan tersebut
+  function isRecordInSelectedMonth(r, currentYm) {
+    if (selectedGlobalMonth === 'ALL') return true;
+    if (r._submitYm) return r._submitYm === selectedGlobalMonth;
+    return selectedGlobalMonth === currentYm;
+  }
+
+  function buildColumnFilterOptions(monthScopedRecords) {
+    const sourceList = monthScopedRecords || allRecords;
+
     const cats = [
       { val: 'ALL', label: 'Semua Kategori' },
       { val: 'Maintenance Site', label: 'PM Site' },
@@ -622,7 +722,7 @@
       <div class="popover-opt ${colFilters.cluster === cl ? 'selected' : ''}" data-col="cluster" data-val="${escapeHtml(cl)}">${cl === 'ALL' ? 'Semua Cluster' : escapeHtml(cl)}</div>
     `).join('');
 
-    const statusSet = new Set(allRecords.map(r => r.ticketStatus).filter(Boolean));
+    const statusSet = new Set(sourceList.map(r => r.ticketStatus).filter(Boolean));
     const uniqueStatuses = ['ALL', ...Array.from(statusSet).sort()];
     document.getElementById('opts_status').innerHTML = uniqueStatuses.map(st => `
       <div class="popover-opt ${colFilters.status === st ? 'selected' : ''}" data-col="status" data-val="${escapeHtml(st)}">${st === 'ALL' ? 'Semua Status' : escapeHtml(st)}</div>
@@ -647,7 +747,9 @@
     const isAlreadyOpen = target.classList.contains('open');
     document.querySelectorAll('.col-popover').forEach(p => p.classList.remove('open'));
     if (!isAlreadyOpen) {
-      buildColumnFilterOptions();
+      const currentYm = getCurrentMonthYm();
+      const scoped = allRecords.filter(r => isRecordInSelectedMonth(r, currentYm));
+      buildColumnFilterOptions(scoped);
       target.classList.add('open');
       const input = target.querySelector('input');
       if (input) setTimeout(() => input.focus(), 10);
@@ -711,6 +813,7 @@
       readyEl.textContent = data.readyText || `JSON Ready (${fileCount} File Dibaca)`;
     }
 
+    refreshMonthDropdownOptions();
     buildColumnFilterOptions();
     applyFilters();
   }
@@ -778,6 +881,17 @@
 
   function applyFilters() {
     const allSearch = document.getElementById('allTicketSearch').value.trim().toLowerCase();
+    const currentYm = getCurrentMonthYm();
+    const monthBadgeText = formatMonthShortBadge(selectedGlobalMonth);
+
+    ['badgeMonthSite', 'badgeMonthGenset', 'badgeMonthRh', 'badgeMonthDist'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = monthBadgeText;
+    });
+    const badgeAch = document.getElementById('badgeMonthAch');
+    if (badgeAch) badgeAch.textContent = `Done (${monthBadgeText})`;
+    const badgeMon = document.getElementById('badgeMonthMon');
+    if (badgeMon) badgeMon.textContent = `Belum (${monthBadgeText})`;
 
     let siteTotal = 0, siteDone = 0;
     let gensetTotal = 0, gensetDone = 0;
@@ -789,6 +903,17 @@
 
     for (let i = 0; i < allRecords.length; i++) {
       const r = allRecords[i];
+
+      // Data grafik tren tetap mengumpulkan seluruh tanggal submit
+      if (r.submitDate) {
+        if (!dateStatsMap[r.submitDate]) dateStatsMap[r.submitDate] = { site: 0, genset: 0, rh: 0 };
+        if (r.category === 'Maintenance Site') dateStatsMap[r.submitDate].site++;
+        else if (r.category === 'Maintenance Genset') dateStatsMap[r.submitDate].genset++;
+        else if (r.category === 'RH Visit') dateStatsMap[r.submitDate].rh++;
+      }
+
+      // Filter bulan global diterapkan ke semua KPI, Progress Cluster, Donut, & Tabel
+      if (!isRecordInSelectedMonth(r, currentYm)) continue;
 
       if (r.category === 'Maintenance Site') {
         siteTotal++;
@@ -804,16 +929,6 @@
       if (!clusterStatsMap[r.cluster]) clusterStatsMap[r.cluster] = { total: 0, done: 0 };
       clusterStatsMap[r.cluster].total++;
       if (r._isDone) clusterStatsMap[r.cluster].done++;
-
-      if (r.submitDate && r.submitDate.trim() !== '') {
-        const d = normalizeDateStr(r.submitDate.trim());
-        if (d) {
-          if (!dateStatsMap[d]) dateStatsMap[d] = { site: 0, genset: 0, rh: 0 };
-          if (r.category === 'Maintenance Site') dateStatsMap[d].site++;
-          else if (r.category === 'Maintenance Genset') dateStatsMap[d].genset++;
-          else if (r.category === 'RH Visit') dateStatsMap[d].rh++;
-        }
-      }
 
       if (activeCategoryTab !== 'ALL' && r.category !== activeCategoryTab) continue;
       if (colFilters.category !== 'ALL' && r.category !== colFilters.category) continue;
@@ -859,63 +974,11 @@
       <div class="legend-row"><div class="legend-left"><span class="ach-dot" style="background:#06b6d4;"></span>RH Visit</div><div class="legend-right">${rhTotal} (${pct(rhTotal)}%)</div></div>
     `;
 
-    latestDateStatsMap = dateStatsMap;
     renderAllCombinedTable(combinedFiltered);
     renderTrendSubmitChart(dateStatsMap);
   }
 
-  function normalizeDateStr(dStr) {
-    const parts = dStr.split(/[-/]/);
-    if (parts.length === 3) {
-      if (parts[0].length === 4) {
-        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
-      }
-      if (parts[2].length === 4) {
-        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-      }
-    }
-    return '';
-  }
-
-  function formatMonthLabel(ym) {
-    const [y, m] = ym.split('-');
-    const idx = parseInt(m, 10) - 1;
-    return (MONTH_NAMES_ID[idx] || m) + ' ' + y;
-  }
-
-  function onTrendMonthChange(ym) {
-    selectedTrendMonth = ym;
-    renderTrendSubmitChart(latestDateStatsMap);
-  }
-
   function renderTrendSubmitChart(dateStatsMap) {
-    const monthSet = new Set();
-    Object.keys(dateStatsMap).forEach(d => {
-      if (d.length >= 7) monthSet.add(d.slice(0, 7));
-    });
-
-    const now = new Date();
-    const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    if (monthSet.size === 0) monthSet.add(currentYm);
-
-    const availableMonths = Array.from(monthSet).sort();
-
-    if (!selectedTrendMonth || !availableMonths.includes(selectedTrendMonth)) {
-      selectedTrendMonth = availableMonths[availableMonths.length - 1];
-    }
-
-    const monthSelectEl = document.getElementById('trendMonthSelect');
-    if (monthSelectEl) {
-      monthSelectEl.innerHTML = availableMonths
-        .map(ym => `<option value="${ym}" ${ym === selectedTrendMonth ? 'selected' : ''}>${formatMonthLabel(ym)}</option>`)
-        .join('');
-    }
-
-    const [yearStr, monthStr] = selectedTrendMonth.split('-');
-    const yearNum = parseInt(yearStr, 10);
-    const monthNum = parseInt(monthStr, 10);
-    const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
-
     const dayLabels = [];
     const fullDates = [];
     const siteCounts = [];
@@ -925,30 +988,61 @@
     let totalMonthSubmits = 0;
     let activeDaysCount = 0;
 
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dd = String(day).padStart(2, '0');
-      const fullDate = `${selectedTrendMonth}-${dd}`;
-      const stat = dateStatsMap[fullDate] || { site: 0, genset: 0, rh: 0 };
-
-      dayLabels.push(dd);
-      fullDates.push(fullDate);
-      siteCounts.push(stat.site);
-      gensetCounts.push(stat.genset);
-      rhCounts.push(stat.rh);
-
-      const daySum = stat.site + stat.genset + stat.rh;
-      if (daySum > 0) {
-        totalMonthSubmits += daySum;
-        activeDaysCount++;
+    if (selectedGlobalMonth === 'ALL') {
+      const sortedDates = Object.keys(dateStatsMap).sort();
+      if (sortedDates.length === 0) {
+        dayLabels.push('-');
+        fullDates.push('Belum Ada Data');
+        siteCounts.push(0);
+        gensetCounts.push(0);
+        rhCounts.push(0);
+      } else {
+        sortedDates.forEach(d => {
+          const stat = dateStatsMap[d];
+          dayLabels.push(d.slice(5)); // MM-DD
+          fullDates.push(d);
+          siteCounts.push(stat.site);
+          gensetCounts.push(stat.genset);
+          rhCounts.push(stat.rh);
+          const sum = stat.site + stat.genset + stat.rh;
+          if (sum > 0) {
+            totalMonthSubmits += sum;
+            activeDaysCount++;
+          }
+        });
       }
+      document.getElementById('trendSubtitle').textContent = 'Semua Periode';
+      document.getElementById('trendInfoCount').textContent = `Total ${totalMonthSubmits} Submit (${activeDaysCount} Tanggal Aktif)`;
+    } else {
+      const [yearStr, monthStr] = selectedGlobalMonth.split('-');
+      const yearNum = parseInt(yearStr, 10);
+      const monthNum = parseInt(monthStr, 10);
+      const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dd = String(day).padStart(2, '0');
+        const fullDate = `${selectedGlobalMonth}-${dd}`;
+        const stat = dateStatsMap[fullDate] || { site: 0, genset: 0, rh: 0 };
+
+        dayLabels.push(dd);
+        fullDates.push(fullDate);
+        siteCounts.push(stat.site);
+        gensetCounts.push(stat.genset);
+        rhCounts.push(stat.rh);
+
+        const daySum = stat.site + stat.genset + stat.rh;
+        if (daySum > 0) {
+          totalMonthSubmits += daySum;
+          activeDaysCount++;
+        }
+      }
+
+      document.getElementById('trendSubtitle').textContent = `${daysInMonth} Hari Kalender`;
+      document.getElementById('trendInfoCount').textContent = `Total ${totalMonthSubmits} Submit (${activeDaysCount} Hari Aktif)`;
     }
 
     const maxVal = Math.max(1, ...siteCounts, ...gensetCounts, ...rhCounts);
     const suggestedMax = maxVal + 1;
-
-    document.getElementById('trendSubtitle').textContent = `${daysInMonth} Hari Kalender`;
-    document.getElementById('trendInfoCount').textContent = `Total ${totalMonthSubmits} Submit (${activeDaysCount} Hari Aktif)`;
-
     const makePointRadii = (arr) => arr.map(v => (v > 0 ? 4 : 1.5));
 
     if (!trendSubmitChartInstance) {
@@ -1022,7 +1116,7 @@
           scales: {
             x: {
               grid: { color: 'rgba(148, 163, 184, 0.08)' },
-              ticks: { color: '#94a3b8', font: { size: 9 }, maxRotation: 0, autoSkip: false }
+              ticks: { color: '#94a3b8', font: { size: 9 }, maxRotation: 0, autoSkip: selectedGlobalMonth === 'ALL' }
             },
             y: {
               beginAtZero: true,
@@ -1042,6 +1136,7 @@
       trendSubmitChartInstance.data.datasets[1].pointRadius = makePointRadii(gensetCounts);
       trendSubmitChartInstance.data.datasets[2].data = rhCounts;
       trendSubmitChartInstance.data.datasets[2].pointRadius = makePointRadii(rhCounts);
+      trendSubmitChartInstance.options.scales.x.ticks.autoSkip = (selectedGlobalMonth === 'ALL');
       trendSubmitChartInstance.options.scales.y.suggestedMax = suggestedMax;
       trendSubmitChartInstance.options.plugins.tooltip.callbacks.title = (items) => {
         const idx = items[0].dataIndex;
@@ -1081,10 +1176,10 @@
 
   function renderAllCombinedTable(list) {
     const body = document.getElementById('allCombinedBody');
-    document.getElementById('allTableCountInfo').textContent = `Menampilkan ${list.length} tiket`;
+    document.getElementById('allTableCountInfo').textContent = `Menampilkan ${list.length} tiket (${formatMonthLabel(selectedGlobalMonth)})`;
 
     if (list.length === 0) {
-      body.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:16px;">Tidak ada data tiket.</td></tr>';
+      body.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:16px;">Tidak ada data tiket pada periode ini.</td></tr>';
       return;
     }
 
@@ -1103,6 +1198,9 @@
     document.getElementById('allTicketSearch').value = '';
     activeCategoryTab = 'ALL';
     document.querySelectorAll('#catTabs .tab-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
+
+    selectedGlobalMonth = getCurrentMonthYm();
+    refreshMonthDropdownOptions();
 
     colFilters = { category: 'ALL', site: '', cluster: 'ALL', ticket: '', status: 'ALL' };
     colSort = { field: null, dir: 'asc' };
@@ -1132,6 +1230,7 @@
   }
 
   initCharts();
+  refreshMonthDropdownOptions();
   hydrateFromCache();
   loadFromDrive(true);
 </script>
