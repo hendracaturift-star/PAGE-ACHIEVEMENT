@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OMC Reg-6 Jatim — Tower Monitoring & Live Azimuth</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin=""></script>
+  <style>
+    :root {
+      --bg-body: #05070c;
+      --bg-card: #0a0f1a;
+      --bg-card-inner: #0f172a;
+      --border-card: #1e293b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --blue: #38bdf8;
+      --green: #10b981;
+      --yellow: #eab308;
+      --orange: #f97316;
+      --red: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; overflow-x: hidden; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-body);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 10px 12px 14px;
+      line-height: 1.4;
+    }
+
+    .container { width: 100%; max-width: 100%; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+
+    /* WORKSPACE GRID */
+    .workspace-grid { width: 100%; display: grid; grid-template-columns: 1.38fr 1fr; gap: 10px; align-items: stretch; }
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 8px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+    }
+    .azimuth-main-card { height: 100%; }
+    .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+    .card-title { font-size: 12px; font-weight: 800; color: #f8fafc; letter-spacing: 0.2px; }
+
+    /* KOLOM KANAN */
+    .right-analytics-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+    /* CARD DATA SITE */
+    .sheet-config-bar { display: none; align-items: center; gap: 6px; background: var(--bg-card-inner); border: 1px solid #334155; border-radius: 6px; padding: 6px 8px; }
+    .sheet-config-bar.open { display: flex; }
+    .data-site-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+    .site-id-search-group { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 210px; }
+    .search-input { flex: 1; min-width: 0; background: var(--bg-card-inner); border: 1px solid var(--border-card); border-radius: 5px; padding: 5px 9px; color: #f8fafc; font-size: 11px; outline: none; }
+    .search-input:focus { border-color: #38bdf8; }
+    .btn-site-search { background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%); border: 1px solid #38bdf8; color: #ffffff; border-radius: 5px; padding: 5px 10px; font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .sheet-tabs { display: flex; align-items: center; gap: 4px; }
+    .sheet-tab-btn { background: var(--bg-card-inner); border: 1px solid var(--border-card); color: #cbd5e1; border-radius: 5px; padding: 4px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+    .sheet-tab-btn.active { background: rgba(14, 165, 233, 0.25); border-color: #38bdf8; color: #ffffff; }
+    .sheet-count-pill { background: rgba(15, 23, 42, 0.9); border-radius: 999px; padding: 0 5px; font-size: 9.5px; color: #7dd3fc; }
+    .data-site-status-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-muted); }
+    .site-found-badge { color: #34d399; font-weight: 700; }
+    .site-notfound-badge { color: #f87171; font-weight: 700; }
+    .tech-pill { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 9.5px; font-weight: 800; }
+    .tech-5G { background: rgba(229, 103, 177, 0.2); color: #f472b6; border: 1px solid rgba(229, 103, 177, 0.45); }
+    .tech-4G { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45); }
+    .tech-2G { background: rgba(249, 115, 22, 0.2); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.45); }
+
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+
+    /* TABLES */
+    .table-wrap { width: 100%; max-height: 280px; overflow-y: auto; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { text-align: left; color: var(--text-muted); font-weight: 600; padding: 6px; border-bottom: 1px solid var(--border-card); position: sticky; top: 0; background: #0a0f1a; white-space: nowrap; z-index: 2; }
+    td { padding: 5px 6px; border-bottom: 1px solid rgba(24, 34, 52, 0.7); white-space: nowrap; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover td { background: rgba(56, 189, 248, 0.08); }
+
+    /* CARD BOARD */
+    .board-card { cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; border-top: 2px solid #10b981; flex: 1; }
+    .board-card:hover { border-color: #38bdf8; box-shadow: 0 0 14px rgba(56, 189, 248, 0.22); }
+    .board-card-backdrop { display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.84); backdrop-filter: blur(4px); z-index: 9998; }
+    .board-card-backdrop.active { display: block; }
+    .board-card.expanded {
+      position: fixed; inset: 22px; z-index: 9999; cursor: pointer;
+      border: 1.5px solid #38bdf8; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.96), 0 0 28px rgba(56, 189, 248, 0.35);
+      padding: 16px 18px;
+    }
+    .board-card.expanded .table-wrap { max-height: calc(100vh - 135px) !important; flex: 1; }
+    .board-card:not(.expanded) td.board-cell { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .board-card.expanded td.board-cell { white-space: normal; word-break: break-word; line-height: 1.45; padding: 9px 10px; vertical-align: top; font-size: 12px; }
+    .board-card.expanded th { font-size: 12px; padding: 9px 10px; color: #38bdf8; }
+    .board-sub-hint { font-size: 10px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+
+    /* LIVE AZIMUTH MAP */
+    .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .map-search-box, .map-scope-select { background: var(--bg-card-inner); border: 1px solid var(--border-card); border-radius: 5px; padding: 3px 7px; color: var(--text-main); font-size: 10px; outline: none; }
+    .map-search-box { width: 120px; }
+    .map-scope-select { cursor: pointer; font-weight: 600; color: #bae6fd; border-color: rgba(56, 189, 248, 0.35); }
+    .map-scope-select option { background: #080c14; color: #f8fafc; }
+    .btn-map-tool {
+      background: var(--bg-card-inner); border: 1px solid var(--border-card); color: #cbd5e1;
+      border-radius: 5px; padding: 3px 8px; font-size: 10px; font-weight: 600; cursor: pointer;
+      white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .btn-map-tool:hover { border-color: var(--blue); color: #ffffff; }
+    .btn-tool-active, .btn-compass-active { background: rgba(250, 204, 21, 0.25) !important; border-color: #facc15 !important; color: #fef08a !important; }
+    .btn-kml-upload { background: rgba(37, 99, 235, 0.25); border: 1px solid rgba(56, 189, 248, 0.5); color: #7dd3fc; }
+    .btn-kml-upload-drive { background: rgba(16, 185, 129, 0.28); border: 1px solid rgba(52, 211, 153, 0.6); color: #6ee7b7; }
+    .btn-kml-clear { border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .map-wrapper { position: relative; flex: 1; width: 100%; min-height: 680px; border-radius: 6px; border: 1px solid var(--border-card); overflow: hidden; background: #070b12; }
+    #jatimAzimuthMap { width: 100%; height: 100%; min-height: 680px; background: #070b12; z-index: 1; }
+    .target-site-pin { width: 26px; height: 26px; border-radius: 50%; background: rgba(56, 189, 248, 0.28); border: 2.5px solid #38bdf8; box-shadow: 0 0 14px #38bdf8; animation: targetPinPulse 1.2s ease-in-out infinite alternate; }
+    @keyframes targetPinPulse { 0% { transform: scale(0.85); opacity: 0.8; } 100% { transform: scale(1.22); opacity: 1; } }
+
+    .compass-lock-modal {
+      position: absolute; top: 46px; left: 50%; transform: translateX(-50%);
+      background: rgba(8, 12, 20, 0.97); backdrop-filter: blur(8px); border: 1.5px solid #facc15;
+      border-radius: 8px; padding: 11px 13px; z-index: 650; display: none; flex-direction: column; gap: 8px;
+      width: min(380px, calc(100% - 24px)); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.92);
+    }
+    .compass-lock-modal.open { display: flex; }
+    .compass-lock-header { font-size: 11.5px; font-weight: 800; color: #facc15; display: flex; align-items: center; justify-content: space-between; }
+    .compass-field-group { display: flex; flex-direction: column; gap: 4px; }
+    .compass-field-label { font-size: 10px; font-weight: 700; color: #cbd5e1; text-transform: uppercase; }
+    .compass-lock-row { display: flex; gap: 6px; align-items: center; }
+    .compass-lock-input { flex: 1; min-width: 0; background: #04070d; border: 1px solid #334155; border-radius: 5px; padding: 6px 9px; color: #ffffff; font-size: 11.5px; font-weight: 600; outline: none; }
+    .radius-preset-row { display: flex; gap: 4px; flex-wrap: wrap; }
+    .btn-radius-preset { background: #0f172a; border: 1px solid #334155; color: #cbd5e1; border-radius: 4px; padding: 3px 7px; font-size: 10px; cursor: pointer; }
+    .compass-action-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+    .btn-compass-go { background: linear-gradient(180deg, #eab308 0%, #ca8a04 100%); border: 1px solid #fef08a; color: #090d16; border-radius: 5px; padding: 6px 12px; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .btn-compass-remove { background: rgba(127, 29, 29, 0.45); border: 1px solid #ef4444; color: #fecaca; border-radius: 5px; padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .btn-compass-cancel { background: #0f172a; border: 1px solid #334155; color: #cbd5e1; border-radius: 5px; padding: 6px 10px; font-size: 11px; cursor: pointer; }
+    .compass-lock-hint { font-size: 10px; color: #94a3b8; }
+    .compass-active-pill { position: absolute; bottom: 10px; right: 10px; background: rgba(8, 12, 20, 0.94); border: 1.5px solid #facc15; border-radius: 7px; padding: 6px 10px; z-index: 550; display: none; align-items: center; gap: 7px; font-size: 10.5px; }
+    .compass-active-pill.visible { display: flex; }
+    .compass-geo-deg-wrap, .compass-center-coord-wrap, .ruler-badge-wrap { background: transparent !important; border: none !important; box-shadow: none !important; pointer-events: none !important; }
+    .ruler-callout-card { background: rgba(8, 12, 20, 0.95); border: 1.5px solid #38bdf8; border-radius: 6px; padding: 4px 8px; color: #f8fafc; font-size: 10px; white-space: nowrap; transform: translate(12px, -50%); }
+    .ruler-callout-card strong { color: #38bdf8; }
+    .ruler-callout-card .ruler-dist { color: #facc15; font-weight: 700; }
+    .ruler-handle-icon { background: transparent !important; border: none !important; display: flex; align-items: center; justify-content: center; cursor: grab !important; }
+    .ruler-handle-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #0f172a; box-shadow: 0 0 0 1.5px #ffffff; }
+
+    .map-layer-bar { position: absolute; top: 10px; right: 10px; background: rgba(8, 12, 20, 0.92); border: 1px solid var(--border-card); border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; gap: 6px; z-index: 500; font-size: 10px; }
+    .map-layer-content { display: flex; align-items: center; gap: 6px; overflow: hidden; }
+    .map-layer-bar.collapsed .map-layer-content { opacity: 0; width: 0; pointer-events: none; }
+    .btn-layer-toggle { background: #0f172a; border: 1px solid #334155; color: #38bdf8; border-radius: 4px; padding: 3px 6px; font-size: 10px; font-weight: 700; cursor: pointer; }
+    .layer-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.85); border: 1px solid #24324d; color: #e2e8f0; cursor: pointer; font-weight: 600; }
+    .kml-status-pill { position: absolute; top: 10px; left: 50px; background: rgba(8, 12, 20, 0.9); border: 1px solid var(--border-card); border-radius: 6px; padding: 4px 10px; font-size: 10px; color: #cbd5e1; z-index: 500; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 340px); }
+    #kmlStatusText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .map-overlay-legend { position: absolute; bottom: 10px; left: 10px; background: rgba(10, 15, 26, 0.92); border: 1px solid var(--border-card); border-radius: 6px; padding: 7px 10px; font-size: 10px; z-index: 500; pointer-events: none; }
+    .map-overlay-legend div { margin-top: 3px; color: #e2e8f0; display: flex; align-items: center; gap: 6px; }
+    .swatch-line { display: inline-block; width: 14px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+    .live-badge-map { display: inline-flex; align-items: center; gap: 5px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.42); color: #6ee7b7; padding: 2px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; white-space: nowrap; }
+    .gcell-site-label { background: transparent !important; border: none !important; box-shadow: none !important; color: #ffff00; font-size: 10px; font-weight: 700; text-shadow: 0 1px 2px #000, 0 0 4px #000; white-space: nowrap; pointer-events: none; }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #0a0f1a !important; color: #f8fafc !important; border: 1px solid #23314d; }
+    .leaflet-popup-content { margin: 9px 12px !important; font-family: 'Inter', sans-serif; font-size: 11px; }
+
+    /* FOOTER */
+    .footer { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border-card); font-size: 11px; color: var(--text-muted); }
+    .live-pill { display: inline-flex; align-items: center; gap: 6px; color: #cbd5e1; font-weight: 600; }
+
+    @media (max-width: 1150px) {
+      .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+      .map-wrapper, #jatimAzimuthMap { min-height: 480px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- MAIN WORKSPACE -->
+    <section class="workspace-grid">
+      <!-- KOLOM KIRI: LIVE AZIMUTH MAP -->
+      <div class="card azimuth-main-card">
+        <div class="card-header">
+          <span class="card-title">🧭 Live Azimuth — Jawa Timur</span>
+          <div class="map-toolbar">
+            <span class="live-badge-map">● SATELLITE GCELL</span>
+            <select id="azimuthJobSelect" class="map-scope-select" style="border-color: rgba(59, 130, 246, 0.75); color: #ffffff;" onchange="handleAzimuthJobSwitch(this.value)" title="Pindah Jenis Pekerjaan">
+              <option value="Azimute" selected>Pekerjaan: Azimute</option>
+              <option value="Maintenance">Pekerjaan: Maintenance</option>
+            </select>
+            <input type="text" id="azimuthSiteSearch" class="map-search-box" placeholder="Cari Site / Cell..." onkeydown="if(event.key==='Enter') zoomToSiteById(this.value)">
+            <select id="kmlImportScope" class="map-scope-select" title="Pilih wilayah yang disimpan saat upload KML/KMZ">
+              <option value="MALANG">Filter Impor: NOP Malang</option>
+              <option value="ALL">Filter Impor: Semua Jatim</option>
+              <option value="SURABAYA">Filter Impor: NOP Surabaya</option>
+              <option value="SIDOARJO">Filter Impor: NOP Sidoarjo</option>
+              <option value="JEMBER">Filter Impor: NOP Jember</option>
+              <option value="MADIUN">Filter Impor: NOP Madiun</option>
+              <option value="LAMONGAN">Filter Impor: NOP Lamongan</option>
+            </select>
+            <button class="btn-map-tool" id="btnCompassToggle" onclick="toggleCompassTool()">🧭 Kompas</button>
+            <button class="btn-map-tool" id="btnRulerToggle" onclick="activateSingleRulerDraw()">📏 Penggaris</button>
+            <button class="btn-map-tool btn-kml-clear" id="btnClearRuler" onclick="clearRulerMeasurements()" style="display:none;">✖ Hapus Garis</button>
+            <button class="btn-map-tool btn-kml-upload" id="btnSyncDrive" onclick="syncFromGoogleDrive(true)">☁ Sync Drive</button>
+            <button class="btn-map-tool btn-kml-upload-drive" id="btnKmlUpload" onclick="document.getElementById('kmlFileInput').click()">📂 Upload KMZ ➔ Drive</button>
+            <button class="btn-map-tool btn-kml-clear" id="btnKmlClear" onclick="clearSavedKmlCache()" style="display:none;">🗑 Hapus Cache</button>
+            <a class="btn-map-tool" href="https://drive.google.com/drive/folders/1n7cTnrkzqh3gu_OIYQeKX06psgj4zDoq?usp=sharing" target="_blank" rel="noopener noreferrer">↗ Drive</a>
+            <button class="btn-map-tool" id="btnBasemapToggle" onclick="toggleBasemap()">🛰 Hybrid</button>
+            <button class="btn-map-tool" onclick="resetJatimMap()">Reset View</button>
+            <input type="file" id="kmlFileInput" accept=".kml,.kmz,.zip,.json" multiple style="display:none" onchange="handleKmlFiles(this.files)">
+          </div>
+        </div>
+
+        <div class="map-wrapper" id="mapDropZone">
+          <div id="jatimAzimuthMap"></div>
+
+          <div class="compass-lock-modal" id="compassLockModal">
+            <div class="compass-lock-header"><span>🧭 Kunci Kompas 360° & Radius Koordinat</span><span style="font-size:9.5px;color:#94a3b8;">Tekan Enter</span></div>
+            <div class="compass-field-group">
+              <span class="compass-field-label">1. Site ID atau Koordinat (Lat, Lng)</span>
+              <div class="compass-lock-row">
+                <input type="text" id="compassTargetInput" class="compass-lock-input" placeholder="Contoh: MLG444 atau -7.92523, 112.60588" onkeydown="if(event.key==='Enter') lockCompassToInput()" />
+              </div>
+            </div>
+            <div class="compass-field-group">
+              <span class="compass-field-label">2. Radius Koordinat Kompas (Meter)</span>
+              <div class="compass-lock-row">
+                <input type="number" id="compassRadiusInput" class="compass-lock-input" value="500" min="50" max="20000" step="50" onkeydown="if(event.key==='Enter') lockCompassToInput()" />
+                <div class="radius-preset-row">
+                  <button type="button" class="btn-radius-preset" onclick="setCompassRadiusPreset(250)">250m</button>
+                  <button type="button" class="btn-radius-preset" onclick="setCompassRadiusPreset(350)">350m</button>
+                  <button type="button" class="btn-radius-preset" onclick="setCompassRadiusPreset(500)">500m</button>
+                  <button type="button" class="btn-radius-preset" onclick="setCompassRadiusPreset(1000)">1km</button>
+                </div>
+              </div>
+            </div>
+            <div class="compass-lock-hint">Zoom dekat memunculkan angka per 5° melingkar, zoom jauh otomatis menyesuaikan. (Bisa klik titik di peta).</div>
+            <div class="compass-action-row">
+              <button type="button" class="btn-compass-remove" id="btnModalRemoveCompass" onclick="removeLockedCompass()" style="display:none;">Hapus Kompas</button>
+              <button type="button" class="btn-compass-cancel" onclick="closeCompassLockModal()">Batal</button>
+              <button type="button" class="btn-compass-go" onclick="lockCompassToInput()">Kunci Kompas</button>
+            </div>
+          </div>
+
+          <div class="compass-active-pill" id="compassActivePill">
+            <span>🧭 Terkunci: <strong id="compassLockedLabel" style="color:#fef08a;">-</strong></span>
+            <button class="btn-map-tool" onclick="openCompassLockModal()">Ubah</button>
+            <button class="btn-map-tool btn-kml-clear" onclick="removeLockedCompass()">✖ Hilangkan</button>
+          </div>
+
+          <div class="kml-status-pill" id="kmlStatusBanner">
+            <span class="dot" id="kmlStatusDot" style="background:#64748b;margin:0"></span>
+            <span id="kmlStatusText">Memeriksa data GCell...</span>
+          </div>
+
+          <div class="map-layer-bar" id="mapLayerBar">
+            <div class="map-layer-content" id="mapLayerContent">
+              <label class="layer-chip"><input type="checkbox" id="chk5G" checked onchange="renderVisibleAzimuth()"> 5G</label>
+              <label class="layer-chip"><input type="checkbox" id="chk4G" checked onchange="renderVisibleAzimuth()"> 4G</label>
+              <label class="layer-chip"><input type="checkbox" id="chk2G" checked onchange="renderVisibleAzimuth()"> 2G</label>
+              <label class="layer-chip"><input type="checkbox" id="chkLabels" checked onchange="renderVisibleAzimuth()"> Label Site</label>
+            </div>
+            <button class="btn-layer-toggle" id="btnLayerToggle" onclick="toggleMapLayerBar()">◀ Sembunyikan</button>
+          </div>
+
+          <div class="map-overlay-legend">
+            <strong>GCell Azimuth & Status</strong>
+            <div><span class="swatch-line" style="background:#e567b1;"></span> 5G NR2300 / L2300</div>
+            <div><span class="swatch-line" style="background:#22c55e;"></span> 4G FDD L1800</div>
+            <div><span class="swatch-line" style="background:#3b82f6;"></span> 4G FDD L2100 / L900</div>
+            <div><span class="swatch-line" style="background:#f97316;"></span> 2G GSM 900</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KOLOM KANAN -->
+      <div class="right-analytics-stack">
+        <!-- CARD DATA SITE -->
+        <div class="card" id="dataSiteCard">
+          <div class="card-header">
+            <span class="card-title">🗂️ Data Site (2G / 4G / 5G)</span>
+            <div style="display:flex;align-items:center;gap:5px;">
+              <span class="live-badge-map" id="masterSheetSourceBadge">● LIVE LOOKUP READY</span>
+              <button class="btn-map-tool" onclick="syncMasterSpreadsheet(true)">↻ Sync Sheet</button>
+              <button class="btn-map-tool" onclick="toggleSheetConfigBar()">⚙ Sheet URL</button>
+            </div>
+          </div>
+
+          <div class="sheet-config-bar" id="sheetConfigBar">
+            <input type="text" id="masterSheetUrlInput" class="search-input" placeholder="Paste URL Web App Apps Script (https://script.google.com/.../exec)" />
+            <button class="btn-site-search" onclick="saveMasterSheetUrl()">Simpan</button>
+            <button class="btn-map-tool" onclick="toggleSheetConfigBar()">Tutup</button>
+          </div>
+
+          <div class="data-site-toolbar">
+            <div class="site-id-search-group">
+              <input type="text" id="dataSiteSearchInput" class="search-input" placeholder="Cari site_id (contoh: MLG444)..." oninput="handleDataSiteSearchInput(this.value, false)" onkeydown="if(event.key==='Enter') handleDataSiteSearchInput(this.value, true)" />
+              <button class="btn-site-search" onclick="handleDataSiteSearchInput(document.getElementById('dataSiteSearchInput').value, true)">🔍 Cari & Zoom</button>
+            </div>
+
+            <div class="sheet-tabs">
+              <button type="button" class="sheet-tab-btn active" data-sheet="ALL" onclick="selectDataSiteSheet('ALL')">Semua <span class="sheet-count-pill" id="cntSheetAll">0</span></button>
+              <button type="button" class="sheet-tab-btn" data-sheet="5G" onclick="selectDataSiteSheet('5G')">5G <span class="sheet-count-pill" id="cntSheet5G">0</span></button>
+              <button type="button" class="sheet-tab-btn" data-sheet="4G" onclick="selectDataSiteSheet('4G')">4G <span class="sheet-count-pill" id="cntSheet4G">0</span></button>
+              <button type="button" class="sheet-tab-btn" data-sheet="2G" onclick="selectDataSiteSheet('2G')">2G <span class="sheet-count-pill" id="cntSheet2G">0</span></button>
+            </div>
+          </div>
+
+          <div class="data-site-status-line">
+            <span id="dataSiteStatusText">Masukkan <strong>site_id</strong> untuk menampilkan data sheet 2G, 4G, 5G dan mengarahkan peta.</span>
+            <span style="font-size:9.5px;color:#64748b;">12 Kolom Aktif</span>
+          </div>
+
+          <div class="table-wrap" style="max-height:285px;">
+            <table>
+              <thead id="dataSiteThead"></thead>
+              <tbody id="dataSiteTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- CARD BOARD -->
+        <div class="board-card-backdrop" id="boardCardBackdrop" onclick="toggleBoardCardExpand(false)"></div>
+        <div class="card board-card" id="boardSyncCard" onclick="toggleBoardCardExpand()" title="Klik card ini untuk memperbesar atau mengecilkan tampilan">
+          <div class="card-header">
+            <span class="card-title" id="boardCardTitle">📋 Data Board</span>
+            <span class="sheet-count-pill" id="boardMatchCount">0</span>
+          </div>
+          <div class="board-sub-hint">
+            <span id="boardSyncStatus">Sinkron Kolom B & E • Klik card untuk perbesar</span>
+          </div>
+          <div class="table-wrap" style="max-height:285px">
+            <table>
+              <thead>
+                <tr>
+                  <th id="thBoardColJ">Kolom J</th>
+                  <th id="thBoardColK">Kolom K</th>
+                  <th id="thBoardColAA">Kolom AA</th>
+                </tr>
+              </thead>
+              <tbody id="boardSyncTbody">
+                <tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:16px;">Cari site_id di Data Site untuk menyinkronkan Sheet Board</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="footer">
+      <div><strong>NOP MALANG</strong> | Better Connectivity for a Greater Indonesia</div>
+      <div class="live-pill"><i class="dot" style="background:var(--green)"></i> Live Azimuth & Incident Data — Reg-6 Jawa Timur</div>
+    </footer>
+  </div>
+
+  <script>
+    const ACHIEVEMENT_PAGE_URL = "https://sites.google.com/view/monitoringnopmalang/achievement";
+    const DRIVE_GCELL_API_URL = "https://script.google.com/macros/s/AKfycbwK-cOzap0_2IlErZfuBySxqprR0xe2vpMG46JI9S1g4ZQK2shGn7e2mSJ5G8NXPU6x6Q/exec";
+    const DEFAULT_MASTER_SHEET_API_URL = DRIVE_GCELL_API_URL;
+
+    function handleAzimuthJobSwitch(val) {
+      if (val === "Maintenance") {
+        window.top.location.href = ACHIEVEMENT_PAGE_URL;
+      }
+    }
+
+    window.addEventListener("pageshow", () => {
+      const jobSel = document.getElementById("azimuthJobSelect");
+      if (jobSel) jobSel.value = "Azimute";
+    });
+
+    const DATA_SITE_COLUMNS = [
+      { key: "siteId", label: "site_id" },
+      { key: "btsName", label: "BTS Name" },
+      { key: "ci", label: "ci" },
+      { key: "neId", label: "ne_id" },
+      { key: "teknologi", label: "teknologi" },
+      { key: "band", label: "band" },
+      { key: "sectorIdReg", label: "Sector ID Reg" },
+      { key: "antennaHeight", label: "antenna_height" },
+      { key: "azimuth", label: "azimuth" },
+      { key: "electricalTilt", label: "electrical_tilt" },
+      { key: "mechanicalTilt", label: "mechanical_tilt" },
+      { key: "antennaType", label: "antenna_type" }
+    ];
+
+    const SHEET_COLUMNS_CONFIG = { ALL: DATA_SITE_COLUMNS, "5G": DATA_SITE_COLUMNS, "4G": DATA_SITE_COLUMNS, "2G": DATA_SITE_COLUMNS };
+    const MASTER_SHEET_STORAGE_KEY = "omc_reg6_master_sheet_url_v1";
+
+    let masterSpreadsheetData = { loadedFromSheet: false, "2G": [], "4G": [], "5G": [] };
+    let liveQueriedSiteCache = { query: "", "2G": [], "4G": [], "5G": [] };
+    let activeDataSiteSheet = "ALL";
+    let lastAutoZoomedSiteKey = "";
+    let targetSiteHighlightLayer = null;
+    let searchZoomDebounceTimer = null;
+
+    let boardSyncDebounceTimer = null;
+    let lastBoardQueriedKey = null;
+
+    function toggleBoardCardExpand(forceState) {
+      const card = document.getElementById("boardSyncCard");
+      const backdrop = document.getElementById("boardCardBackdrop");
+      if (!card) return;
+      const shouldExpand = typeof forceState === "boolean" ? forceState : !card.classList.contains("expanded");
+      card.classList.toggle("expanded", shouldExpand);
+      if (backdrop) backdrop.classList.toggle("active", shouldExpand);
+    }
+
+    function escapeHtmlSafe(str) {
+      return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function resolveNeNameForQuery(rawQuery) {
+      const q = (rawQuery || "").trim().toUpperCase();
+      if (!q) return "";
+      const datasets = getActiveMasterDatasets();
+      const allRows = [...datasets["5G"], ...datasets["4G"], ...datasets["2G"]];
+      const exactRow = allRows.find(r => (r.siteId || "").toUpperCase() === q) ||
+                       allRows.find(r => (r.siteId || "").toUpperCase().includes(q) || (r.btsName || "").toUpperCase().includes(q));
+      if (exactRow && exactRow.btsName && exactRow.btsName !== "-") return exactRow.btsName;
+
+      const pt = gcellSitePoints.find(p => p.siteId && p.siteId.toUpperCase() === q) ||
+                 gcellSitePoints.find(p => (p.siteId && p.siteId.toUpperCase().includes(q)) || (p.neName && p.neName.toUpperCase().includes(q)));
+      if (pt && pt.neName && pt.neName !== "-") return pt.neName;
+
+      const sec = gcellSectors.find(s => s.siteId && s.siteId.toUpperCase() === q) ||
+                  gcellSectors.find(s => (s.siteId && s.siteId.toUpperCase().includes(q)) || (s.btsName && s.btsName.toUpperCase().includes(q)));
+      if (sec && (sec.btsName || sec.neName)) return sec.btsName || sec.neName;
+      return q;
+    }
+
+    function updateBoardCardTitleWithNeName(rawQuery, explicitNeName = "") {
+      const titleEl = document.getElementById("boardCardTitle");
+      if (!titleEl) return;
+      const resolvedName = (explicitNeName && explicitNeName !== "-") ? explicitNeName : resolveNeNameForQuery(rawQuery);
+      titleEl.textContent = resolvedName ? `📋 ${resolvedName}` : "📋 Data Board";
+    }
+
+    async function syncBoardSheetBySiteId(rawSiteId, forceRefresh = false, explicitNeName = "") {
+      const q = (rawSiteId || "").trim().toUpperCase();
+      const statusEl = document.getElementById("boardSyncStatus");
+      const countEl = document.getElementById("boardMatchCount");
+      const tbodyEl = document.getElementById("boardSyncTbody");
+      const thJ = document.getElementById("thBoardColJ");
+      const thK = document.getElementById("thBoardColK");
+      const thAA = document.getElementById("thBoardColAA");
+
+      updateBoardCardTitleWithNeName(q, explicitNeName);
+      if (!forceRefresh && lastBoardQueriedKey === q) return;
+      lastBoardQueriedKey = q;
+
+      const apiUrl = getMasterSheetUrl();
+      if (!apiUrl) {
+        if (statusEl) statusEl.textContent = "URL Apps Script belum diatur";
+        return;
+      }
+
+      if (statusEl) statusEl.textContent = q ? `Menyinkronkan "${q}" (Kolom B & E)...` : "Memuat data Sheet Board...";
+
+      try {
+        const sep = apiUrl.includes("?") ? "&" : "?";
+        const res = await fetch(`${apiUrl}${sep}action=board&site_id=${encodeURIComponent(q)}&t=${Date.now()}`);
+        const json = await res.json();
+        if (json.status !== "ok") throw new Error(json.message || "Gagal memuat Sheet Board");
+
+        if (json.headers) {
+          if (thJ && json.headers.colJ) thJ.textContent = json.headers.colJ;
+          if (thK && json.headers.colK) thK.textContent = json.headers.colK;
+          if (thAA && json.headers.colAA) thAA.textContent = json.headers.colAA;
+        }
+
+        const rows = Array.isArray(json.data) ? json.data : [];
+        if (countEl) countEl.textContent = rows.length;
+
+        if (rows.length === 0) {
+          if (statusEl) statusEl.textContent = q ? `Tidak ada data di Kolom B / E untuk "${q}"` : "Sheet Board kosong";
+          if (tbodyEl) tbodyEl.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:16px;">Tidak ada kecocokan ID pada Kolom B atau E</td></tr>`;
+          return;
+        }
+
+        if (statusEl) statusEl.textContent = `✓ ${rows.length} baris sinkron • Klik card untuk perbesar`;
+        if (tbodyEl) {
+          tbodyEl.innerHTML = rows.map(r => `
+            <tr>
+              <td class="board-cell">${escapeHtmlSafe(r.colJ)}</td>
+              <td class="board-cell">${escapeHtmlSafe(r.colK)}</td>
+              <td class="board-cell">${escapeHtmlSafe(r.colAA)}</td>
+            </tr>
+          `).join("");
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `Gagal sinkron Board: ${err.message}`;
+        if (tbodyEl) tbodyEl.innerHTML = `<tr><td colspan="3" style="text-align:center;color:#f87171;padding:14px;">${escapeHtmlSafe(err.message)}</td></tr>`;
+      }
+    }
+
+    const JATIM_CENTER = [-7.72, 112.68];
+    const JATIM_ZOOM = 8.5;
+
+    let azimuthMap, canvasRenderer, sectorLayerGroup, towerDotLayerGroup, labelLayerGroup;
+    let satelliteBaseLayer, hybridLabelLayer, darkBaseLayer, currentBasemapMode = "HYBRID";
+    let gcellSectors = [], gcellSitePoints = [];
+    let lockedCompassLayerGroup = null, lockedCompassState = null;
+    let isRulerDrawMode = false, rulerLayerGroup, rulerStartLatLng = null, rulerStartContainerPt = null, rulerPreviewLine = null, rulerPreviewBadge = null;
+    let isLayerBarCollapsed = false;
+
+    function toggleMapLayerBar() {
+      isLayerBarCollapsed = !isLayerBarCollapsed;
+      const bar = document.getElementById("mapLayerBar");
+      const btn = document.getElementById("btnLayerToggle");
+      if (bar && btn) {
+        bar.classList.toggle("collapsed", isLayerBarCollapsed);
+        btn.innerHTML = isLayerBarCollapsed ? "▶ Layer" : "◀ Sembunyikan";
+      }
+    }
+
+    function getMasterSheetUrl() { return (localStorage.getItem(MASTER_SHEET_STORAGE_KEY) || DEFAULT_MASTER_SHEET_API_URL || "").trim(); }
+
+    function toggleSheetConfigBar() {
+      const bar = document.getElementById("sheetConfigBar");
+      const inp = document.getElementById("masterSheetUrlInput");
+      if (!bar) return;
+      bar.classList.toggle("open");
+      if (bar.classList.contains("open") && inp) { inp.value = getMasterSheetUrl(); inp.focus(); }
+    }
+
+    async function saveMasterSheetUrl() {
+      const inp = document.getElementById("masterSheetUrlInput");
+      if (!inp) return;
+      localStorage.setItem(MASTER_SHEET_STORAGE_KEY, inp.value.trim());
+      toggleSheetConfigBar();
+      await syncMasterSpreadsheet(true);
+      syncBoardSheetBySiteId(document.getElementById("dataSiteSearchInput")?.value || "", true);
+    }
+
+    function pickAnyKey(rawRow, lowerMap, candidates) {
+      for (const c of candidates) {
+        if (rawRow[c] !== undefined && rawRow[c] !== null && String(rawRow[c]).trim() !== "") return String(rawRow[c]).trim();
+        const lc = c.toLowerCase();
+        if (lowerMap[lc] !== undefined && lowerMap[lc] !== null && String(lowerMap[lc]).trim() !== "") return String(lowerMap[lc]).trim();
+      }
+      return "";
+    }
+
+    function classifyTechBucket(techRaw, fallback = "4G") {
+      const u = String(techRaw || fallback).toUpperCase().trim();
+      if (u.includes("5G") || u.includes("NR")) return "5G";
+      if (u.includes("2G") || u.includes("GSM") || u.includes("DCS")) return "2G";
+      return "4G";
+    }
+
+    function normalizeSheetRow(rawRow, techLabel) {
+      const lowerMap = {};
+      for (const [k, v] of Object.entries(rawRow || {})) lowerMap[k.trim().toLowerCase()] = v;
+      const siteId = pickAnyKey(rawRow, lowerMap, ["site_id", "SITE_ID", "siteId", "Site ID", "ID Site", "SITEID"]);
+      const btsName = pickAnyKey(rawRow, lowerMap, ["bts_name", "BTS Name", "BTS_NAME", "btsName", "site_name", "Site Name", "NE Name", "neName"]) || siteId || "-";
+      const ci = pickAnyKey(rawRow, lowerMap, ["ci", "CI", "cell_name", "cell_id", "CELL_ID", "Cell ID", "Cell Name", "cellName"]) || "-";
+      const neId = pickAnyKey(rawRow, lowerMap, ["ne_id", "NE_ID", "NE ID", "neId", "enodeb_id", "gnodeb_id", "bsc_rnc"]) || "-";
+      const teknologi = pickAnyKey(rawRow, lowerMap, ["teknologi", "TEKNOLOGI", "Teknologi", "tech", "technology", "system"]) || techLabel;
+      const band = pickAnyKey(rawRow, lowerMap, ["band", "BAND", "Band", "frequency", "freq_band"]) || techLabel;
+      const sectorIdReg = pickAnyKey(rawRow, lowerMap, ["sectorid_reg", "SECTORID_REG", "sectorid reg", "sector_id_reg", "Sector ID Reg", "SECTOR_ID_REG", "sectorIdReg", "Sector ID", "sector_id", "sector"]) || "-";
+      const antennaHeight = pickAnyKey(rawRow, lowerMap, ["antenna_height", "ANTENNA_HEIGHT", "Antenna Height", "antennaHeight", "height"]) || "-";
+      const azimuth = pickAnyKey(rawRow, lowerMap, ["azimuth", "AZIMUTH", "Azimuth", "dir"]) || "-";
+      const electricalTilt = pickAnyKey(rawRow, lowerMap, ["electrical_tilt", "ELECTRICAL_TILT", "Electrical Tilt", "electricalTilt", "etilt", "e_tilt", "e-tilt"]) || "-";
+      const mechanicalTilt = pickAnyKey(rawRow, lowerMap, ["mechanical_tilt", "MECHANICAL_TILT", "Mechanical Tilt", "mechanicalTilt", "mtilt", "m_tilt", "m-tilt"]) || "-";
+      const antennaType = pickAnyKey(rawRow, lowerMap, ["antenna_type", "ANTENNA_TYPE", "Antenna Type", "antennaType", "antenna", "antena"]) || "-";
+      const lat = parseFloat(pickAnyKey(rawRow, lowerMap, ["lat", "latitude", "latitude_fix", "LAT", "LATITUDE"]));
+      const lng = parseFloat(pickAnyKey(rawRow, lowerMap, ["lng", "lon", "longitude", "longitude_fix", "LNG", "LON", "LONGITUDE"]));
+      return { tech: classifyTechBucket(teknologi, techLabel), siteId, btsName, neName: btsName, ci, neId, teknologi, band, sectorIdReg, antennaHeight, azimuth, electricalTilt, mechanicalTilt, antennaType, lat, lng };
+    }
+
+    function splitCellsIntoTechBuckets(rawCellsArray) {
+      const buckets = { "2G": [], "4G": [], "5G": [] };
+      for (const item of rawCellsArray) {
+        const bucket = classifyTechBucket(item.teknologi || item.tech, "4G");
+        buckets[bucket].push(normalizeSheetRow(item, bucket));
+      }
+      return buckets;
+    }
+
+    async function syncMasterSpreadsheet(forceNotify = false) {
+      const url = getMasterSheetUrl();
+      const badge = document.getElementById("masterSheetSourceBadge");
+      if (!url) {
+        masterSpreadsheetData.loadedFromSheet = false;
+        if (badge) badge.textContent = "● GCELL FALLBACK MODE";
+        renderDataSiteResults(false);
+        return false;
+      }
+      try {
+        if (badge) badge.textContent = "● SYNCING SHEET...";
+        const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}action=cells&t=${Date.now()}`);
+        const json = await res.json();
+        if (json.status === "ok" && Array.isArray(json.data)) {
+          const buckets = splitCellsIntoTechBuckets(json.data);
+          masterSpreadsheetData = { loadedFromSheet: true, "2G": buckets["2G"], "4G": buckets["4G"], "5G": buckets["5G"] };
+          if (badge) badge.textContent = `● MASTER SHEET (${json.data.length.toLocaleString()} ROWS)`;
+          renderDataSiteResults(false);
+          return true;
+        }
+        throw new Error(json.message || "Format respons spreadsheet tidak sesuai.");
+      } catch (err) {
+        masterSpreadsheetData.loadedFromSheet = false;
+        if (badge) badge.textContent = "● LIVE LOOKUP / GCELL AKTIF";
+        renderDataSiteResults(false);
+        return false;
+      }
+    }
+
+    async function fetchSingleSiteFromMasterSheet(siteQuery) {
+      const url = getMasterSheetUrl();
+      if (!url || !siteQuery || siteQuery.length < 3 || liveQueriedSiteCache.query === siteQuery) return;
+      try {
+        const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}action=cells&site_id=${encodeURIComponent(siteQuery)}&t=${Date.now()}`);
+        const json = await res.json();
+        if (json.status === "ok" && Array.isArray(json.data)) {
+          const buckets = splitCellsIntoTechBuckets(json.data);
+          liveQueriedSiteCache = { query: siteQuery, "2G": buckets["2G"], "4G": buckets["4G"], "5G": buckets["5G"] };
+          renderDataSiteResults(true);
+        }
+      } catch (err) {}
+    }
+
+    function getActiveMasterDatasets() {
+      if (masterSpreadsheetData.loadedFromSheet) return { "2G": masterSpreadsheetData["2G"], "4G": masterSpreadsheetData["4G"], "5G": masterSpreadsheetData["5G"] };
+      const currentQ = (document.getElementById("dataSiteSearchInput")?.value || "").trim().toUpperCase();
+      if (currentQ && liveQueriedSiteCache.query === currentQ && (liveQueriedSiteCache["2G"].length || liveQueriedSiteCache["4G"].length || liveQueriedSiteCache["5G"].length)) {
+        return { "2G": liveQueriedSiteCache["2G"], "4G": liveQueriedSiteCache["4G"], "5G": liveQueriedSiteCache["5G"] };
+      }
+      const mapSectorToDataRow = (s) => ({
+        tech: s.tech, siteId: s.siteId || "-", btsName: s.btsName || s.neName || s.siteId || "-", neName: s.neName || s.siteId || "-",
+        ci: s.ci || s.cellName || "-", neId: s.neId || "-", teknologi: s.teknologi || s.tech || "-", band: s.band || s.tech || "-",
+        sectorIdReg: s.sectorIdReg || "-", antennaHeight: s.antennaHeight || s.height || "-", azimuth: s.azimuth !== undefined ? s.azimuth : "-",
+        electricalTilt: s.electricalTilt || s.eTilt || "-", mechanicalTilt: s.mechanicalTilt || s.mTilt || "-", antennaType: s.antennaType || "-", lat: s.lat, lng: s.lng
+      });
+      return {
+        "2G": gcellSectors.filter(s => s.tech === "2G").map(mapSectorToDataRow),
+        "4G": gcellSectors.filter(s => s.tech === "4G").map(mapSectorToDataRow),
+        "5G": gcellSectors.filter(s => s.tech === "5G").map(mapSectorToDataRow)
+      };
+    }
+
+    function selectDataSiteSheet(sheetName) {
+      activeDataSiteSheet = sheetName;
+      document.querySelectorAll(".sheet-tab-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.sheet === sheetName));
+      renderDataSiteResults(false);
+    }
+
+    function handleDataSiteSearchInput(rawVal, immediate = false) {
+      clearTimeout(searchZoomDebounceTimer);
+      clearTimeout(boardSyncDebounceTimer);
+      const q = (rawVal || "").trim().toUpperCase();
+      updateBoardCardTitleWithNeName(q);
+
+      if (immediate) {
+        renderDataSiteResults(true);
+        syncBoardSheetBySiteId(q, false);
+        if (!masterSpreadsheetData.loadedFromSheet && q.length >= 3) fetchSingleSiteFromMasterSheet(q);
+        return;
+      }
+
+      renderDataSiteResults(false);
+      searchZoomDebounceTimer = setTimeout(() => {
+        renderDataSiteResults(true);
+        if (!masterSpreadsheetData.loadedFromSheet && q.length >= 3) fetchSingleSiteFromMasterSheet(q);
+      }, 420);
+      boardSyncDebounceTimer = setTimeout(() => syncBoardSheetBySiteId(q, false), 420);
+    }
+
+    function resolveCoordinatesForSiteRow(row) {
+      if (row && !isNaN(row.lat) && !isNaN(row.lng) && Math.abs(row.lat) <= 90 && Math.abs(row.lng) <= 180) {
+        return { lat: row.lat, lng: row.lng, siteId: row.siteId, neName: row.btsName || row.neName };
+      }
+      const targetId = (row?.siteId || "").trim().toUpperCase();
+      if (!targetId) return null;
+      const pt = gcellSitePoints.find(p => p.siteId && p.siteId.toUpperCase() === targetId) || gcellSitePoints.find(p => p.siteId && p.siteId.toUpperCase().includes(targetId));
+      if (pt) return { lat: pt.lat, lng: pt.lng, siteId: pt.siteId, neName: pt.neName };
+      const sec = gcellSectors.find(s => s.siteId && s.siteId.toUpperCase() === targetId) || gcellSectors.find(s => s.siteId && s.siteId.toUpperCase().includes(targetId));
+      if (sec) return { lat: sec.lat, lng: sec.lng, siteId: sec.siteId, neName: sec.neName };
+      return null;
+    }
+
+    function focusMapOnTargetSite(coordInfo, summaryCounts) {
+      if (!azimuthMap || !coordInfo) return;
+      if (!targetSiteHighlightLayer) targetSiteHighlightLayer = L.layerGroup().addTo(azimuthMap);
+      targetSiteHighlightLayer.clearLayers();
+      const pinIcon = L.divIcon({ className: "", html: `<div class="target-site-pin"></div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+      const marker = L.marker([coordInfo.lat, coordInfo.lng], { icon: pinIcon, zIndexOffset: 900 }).addTo(targetSiteHighlightLayer);
+      const countBadge = summaryCounts ? `<div style="margin-top:4px;font-size:10px;color:#cbd5e1;">Sheet Match: <strong style="color:#f472b6;">5G (${summaryCounts["5G"]})</strong> • <strong style="color:#4ade80;">4G (${summaryCounts["4G"]})</strong> • <strong style="color:#fb923c;">2G (${summaryCounts["2G"]})</strong></div>` : "";
+      marker.bindPopup(`
+        <div style="min-width:190px">
+          <div style="font-size:9.5px;font-weight:800;color:#38bdf8;text-transform:uppercase;">🎯 Target Data Site</div>
+          <div style="font-size:13px;font-weight:800;color:#ffffff;margin-top:2px;">${coordInfo.siteId}</div>
+          <div style="font-size:11px;color:#e2e8f0;">${coordInfo.neName || ""}</div>
+          <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${coordInfo.lat.toFixed(5)}, ${coordInfo.lng.toFixed(5)}</div>
+          ${countBadge}
+        </div>
+      `).openPopup();
+      azimuthMap.flyTo([coordInfo.lat, coordInfo.lng], 16, { duration: 1.0 });
+    }
+
+    function renderDataSiteResults(triggerAutoZoom = false) {
+      const searchEl = document.getElementById("dataSiteSearchInput");
+      const theadEl = document.getElementById("dataSiteThead");
+      const tbodyEl = document.getElementById("dataSiteTbody");
+      const statusEl = document.getElementById("dataSiteStatusText");
+      if (!theadEl || !tbodyEl) return;
+
+      const query = (searchEl ? searchEl.value : "").trim().toUpperCase();
+      const datasets = getActiveMasterDatasets();
+      const matchRow = (row) => query && ((row.siteId || "").toUpperCase().includes(query) || (row.btsName || "").toUpperCase().includes(query));
+
+      const matched5G = query ? datasets["5G"].filter(matchRow) : [];
+      const matched4G = query ? datasets["4G"].filter(matchRow) : [];
+      const matched2G = query ? datasets["2G"].filter(matchRow) : [];
+
+      document.getElementById("cntSheet5G").textContent = matched5G.length;
+      document.getElementById("cntSheet4G").textContent = matched4G.length;
+      document.getElementById("cntSheet2G").textContent = matched2G.length;
+      document.getElementById("cntSheetAll").textContent = matched5G.length + matched4G.length + matched2G.length;
+
+      const cols = SHEET_COLUMNS_CONFIG[activeDataSiteSheet] || DATA_SITE_COLUMNS;
+      theadEl.innerHTML = `<tr>${cols.map(c => `<th>${c.label}</th>`).join("")}</tr>`;
+
+      if (!query) {
+        lastAutoZoomedSiteKey = "";
+        if (statusEl) statusEl.innerHTML = `Masukkan <strong>site_id</strong> untuk menampilkan data sheet 2G, 4G, 5G dan mengarahkan peta.`;
+        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Ketik site_id pada kotak pencarian di atas</td></tr>`;
+        return;
+      }
+
+      let rowsToRender = activeDataSiteSheet === "5G" ? matched5G : activeDataSiteSheet === "4G" ? matched4G : activeDataSiteSheet === "2G" ? matched2G : [...matched5G, ...matched4G, ...matched2G];
+      const allMatches = [...matched5G, ...matched4G, ...matched2G];
+
+      if (allMatches.length === 0) {
+        if (statusEl) statusEl.innerHTML = `<span class="site-notfound-badge">site_id "${query}" tidak ditemukan di sheet 2G, 4G, maupun 5G.</span>`;
+        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Data tidak ditemukan untuk "${query}"</td></tr>`;
+        return;
+      }
+
+      const exactMatch = allMatches.find(r => (r.siteId || "").toUpperCase() === query) || allMatches[0];
+      const uniqueSiteIds = [...new Set(allMatches.map(r => (r.siteId || "").toUpperCase()).filter(Boolean))];
+      if (statusEl) statusEl.innerHTML = `<span class="site-found-badge">✓ Ditemukan ${allMatches.length} baris (${uniqueSiteIds.slice(0, 3).join(", ")}${uniqueSiteIds.length > 3 ? "..." : ""})</span>`;
+
+      if (exactMatch && exactMatch.siteId) {
+        const matchedNeName = exactMatch.btsName || exactMatch.neName || exactMatch.siteId;
+        syncBoardSheetBySiteId(exactMatch.siteId, false, matchedNeName);
+      }
+
+      if (triggerAutoZoom && exactMatch) {
+        const zoomKey = `${exactMatch.siteId}_${query}`;
+        if (lastAutoZoomedSiteKey !== zoomKey) {
+          const coordInfo = resolveCoordinatesForSiteRow(exactMatch);
+          if (coordInfo) {
+            lastAutoZoomedSiteKey = zoomKey;
+            focusMapOnTargetSite(coordInfo, { "5G": matched5G.length, "4G": matched4G.length, "2G": matched2G.length });
+          }
+        }
+      }
+
+      if (rowsToRender.length === 0) {
+        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Tidak ada data pada tab sheet ${activeDataSiteSheet} untuk "${query}"</td></tr>`;
+        return;
+      }
+
+      tbodyEl.innerHTML = rowsToRender.slice(0, 120).map(row => {
+        const cellsHtml = cols.map(col => {
+          const rawVal = row[col.key] !== undefined && row[col.key] !== null && row[col.key] !== "" ? row[col.key] : "-";
+          if (col.key === "teknologi") {
+            const upperT = String(rawVal).toUpperCase();
+            const pillCls = upperT.includes("5G") ? "tech-5G" : upperT.includes("2G") ? "tech-2G" : "tech-4G";
+            return `<td><span class="tech-pill ${pillCls}">${rawVal}</span></td>`;
+          }
+          if (col.key === "siteId") return `<td><strong>${rawVal}</strong></td>`;
+          if (col.key === "azimuth" && rawVal !== "-") return `<td style="color:#38bdf8;font-weight:700;">${rawVal}°</td>`;
+          return `<td>${rawVal}</td>`;
+        }).join("");
+        const safeSiteId = String(row.siteId || "").replace(/'/g, "\\'");
+        const safeNeName = String(row.btsName || row.neName || row.siteId || "").replace(/'/g, "\\'");
+        return `<tr onclick="zoomToSiteById('${safeSiteId}'); syncBoardSheetBySiteId('${safeSiteId}', false, '${safeNeName}');">${cellsHtml}</tr>`;
+      }).join("");
+    }
+
+    const KmlCacheDB = {
+      dbName: "OMC_Reg6_GCell_DB", storeName: "kml_datasets", key: "active_gcell_v4",
+      open() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) return reject(new Error("IndexedDB tidak didukung"));
+          const req = indexedDB.open(this.dbName, 1);
+          req.onupgradeneeded = (e) => { if (!e.target.result.objectStoreNames.contains(this.storeName)) e.target.result.createObjectStore(this.storeName); };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      },
+      async save(payload) {
+        try {
+          const db = await this.open();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(this.storeName, "readwrite");
+            tx.objectStore(this.storeName).put(payload, this.key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (err) { return false; }
+      },
+      async load() {
+        try {
+          const db = await this.open();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(this.storeName, "readonly");
+            const req = tx.objectStore(this.storeName).get(this.key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
+          });
+        } catch (err) { return null; }
+      },
+      async clear() {
+        try {
+          const db = await this.open();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(this.storeName, "readwrite");
+            tx.objectStore(this.storeName).delete(this.key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (err) { return false; }
+      }
+    };
+
+    function setKmlStatus(text, state = "idle") {
+      const statusText = document.getElementById("kmlStatusText");
+      const statusDot = document.getElementById("kmlStatusDot");
+      const clearBtn = document.getElementById("btnKmlClear");
+      if (statusText) statusText.textContent = text;
+      if (statusDot) {
+        statusDot.style.background = state === "active" ? "#10b981" : state === "loading" ? "#38bdf8" : "#64748b";
+        statusDot.style.boxShadow = state === "idle" ? "none" : `0 0 8px ${statusDot.style.background}`;
+      }
+      if (clearBtn) clearBtn.style.display = (gcellSectors.length > 0 || gcellSitePoints.length > 0) ? "inline-flex" : "none";
+    }
+
+    async function clearSavedKmlCache() {
+      if (!confirm("Hapus cache data GCell yang tersimpan di browser ini?")) return;
+      await KmlCacheDB.clear();
+      gcellSectors = []; gcellSitePoints = [];
+      renderVisibleAzimuth(); renderDataSiteResults(false);
+      setKmlStatus("Cache lokal dihapus — Klik Sync Drive atau Upload KMZ", "idle");
+    }
+
+    function hydrateCompactSectors(compactSectors) {
+      return (compactSectors || []).map(s => {
+        const az = parseFloat(s.azimuth);
+        const rad = parseFloat(s.radius) || (s.tech === "2G" ? 500 : 350);
+        const bw = parseFloat(s.beamwidth) || 65;
+        return {
+          ...s,
+          neName: s.neName || s.btsName || s.siteId, cellName: s.cellName || s.ci || "-",
+          electricalTilt: s.electricalTilt || s.eTilt || "-", mechanicalTilt: s.mechanicalTilt || s.mTilt || "-", height: s.height || s.antennaHeight || "-",
+          coords: (Array.isArray(s.coords) && s.coords.length >= 3) ? s.coords : (!isNaN(az) ? computeSectorCoords(s.lat, s.lng, az, bw, rad) : null),
+          boresight: (Array.isArray(s.boresight) && s.boresight.length >= 2) ? s.boresight : (!isNaN(az) ? computeBoresightLine(s.lat, s.lng, az, rad) : null)
+        };
+      });
+    }
+
+    /* ================= KOMPAS GEOGRAFIS 360° ================= */
+    function toggleCompassTool() {
+      const modal = document.getElementById("compassLockModal");
+      if (lockedCompassState) { removeLockedCompass(); return; }
+      if (modal && modal.classList.contains("open")) closeCompassLockModal(); else openCompassLockModal();
+    }
+    function setCompassRadiusPreset(m) { const el = document.getElementById("compassRadiusInput"); if (el) el.value = m; }
+    function openCompassLockModal() {
+      const modal = document.getElementById("compassLockModal"), input = document.getElementById("compassTargetInput");
+      const removeBtn = document.getElementById("btnModalRemoveCompass");
+      if (!modal) return;
+      modal.classList.add("open");
+      if (removeBtn) removeBtn.style.display = lockedCompassState ? "inline-flex" : "none";
+      if (input) {
+        const searchVal = document.getElementById("dataSiteSearchInput")?.value?.trim() || document.getElementById("azimuthSiteSearch")?.value?.trim();
+        if (lockedCompassState) {
+          input.value = `${lockedCompassState.lat.toFixed(5)}, ${lockedCompassState.lng.toFixed(5)}`;
+          const radInp = document.getElementById("compassRadiusInput");
+          if (radInp) radInp.value = lockedCompassState.radiusMeters;
+        } else if (!input.value && searchVal) {
+          input.value = searchVal;
+        }
+        setTimeout(() => { input.focus(); input.select(); }, 30);
+      }
+    }
+    function closeCompassLockModal() { document.getElementById("compassLockModal")?.classList.remove("open"); }
+
+    function resolveSiteOrCoordInput(rawText) {
+      const cleaned = (rawText || "").trim();
+      if (!cleaned) return null;
+      const coordMatch = cleaned.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+      if (coordMatch) {
+        const lat = parseFloat(coordMatch[1]), lng = parseFloat(coordMatch[2]);
+        if (!isNaN(lat) && !isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng, label: `${lat.toFixed(5)}, ${lng.toFixed(5)}` };
+      }
+      const target = cleaned.toUpperCase();
+      const pt = gcellSitePoints.find(p => p.siteId && p.siteId.toUpperCase().includes(target));
+      if (pt) return { lat: pt.lat, lng: pt.lng, label: `${pt.siteId} (${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)})` };
+      const sec = gcellSectors.find(s => s.siteId && s.siteId.toUpperCase().includes(target));
+      if (sec) return { lat: sec.lat, lng: sec.lng, label: `${sec.siteId} (${sec.lat.toFixed(5)}, ${sec.lng.toFixed(5)})` };
+      return null;
+    }
+
+    function computeDestinationLatLng(lat, lng, bearingDeg, distanceMeters) {
+      const earthRadius = 6378137;
+      const latRad = (lat * Math.PI) / 180;
+      const bearing = (bearingDeg * Math.PI) / 180;
+      const dLat = (((distanceMeters * Math.cos(bearing)) / earthRadius) * 180) / Math.PI;
+      const dLng = (((distanceMeters * Math.sin(bearing)) / (earthRadius * Math.cos(latRad))) * 180) / Math.PI;
+      return [lat + dLat, lng + dLng];
+    }
+
+    function renderGeographicCompass() {
+      if (!azimuthMap) return;
+      if (!lockedCompassLayerGroup) lockedCompassLayerGroup = L.layerGroup().addTo(azimuthMap);
+      lockedCompassLayerGroup.clearLayers();
+      if (!lockedCompassState) return;
+
+      const { lat, lng, radiusMeters } = lockedCompassState;
+      const zoom = azimuthMap.getZoom();
+      const latRad = (lat * Math.PI) / 180;
+      const metersPerPixel = (40075016.686 * Math.cos(latRad)) / Math.pow(2, zoom + 8);
+      const circleRadiusPx = radiusMeters / metersPerPixel;
+
+      const YELLOW_PRIMARY = "#facc15";
+      const YELLOW_SOFT = "#fde047";
+
+      L.circle([lat, lng], {
+        radius: radiusMeters,
+        color: YELLOW_PRIMARY,
+        weight: 2.2,
+        fillColor: YELLOW_PRIMARY,
+        fillOpacity: 0.04,
+        interactive: false
+      }).addTo(lockedCompassLayerGroup);
+
+      L.circle([lat, lng], {
+        radius: radiusMeters * 0.5,
+        color: YELLOW_SOFT,
+        weight: 1.1,
+        opacity: 0.55,
+        dashArray: "4, 6",
+        fill: false,
+        interactive: false
+      }).addTo(lockedCompassLayerGroup);
+
+      let labelStep = 90;
+      let radialStep = 45;
+      if (circleRadiusPx >= 175) {
+        labelStep = 5;
+        radialStep = 15;
+      } else if (circleRadiusPx >= 115) {
+        labelStep = 15;
+        radialStep = 30;
+      } else if (circleRadiusPx >= 70) {
+        labelStep = 30;
+        radialStep = 30;
+      } else if (circleRadiusPx >= 45) {
+        labelStep = 45;
+        radialStep = 45;
+      }
+
+      const cardinalMap = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" };
+
+      const tickStep = circleRadiusPx >= 115 ? 5 : 15;
+      for (let deg = 0; deg < 360; deg += tickStep) {
+        const isCardinal = deg % 90 === 0;
+        const isMajor30 = deg % 30 === 0;
+        const isRadialGuide = deg % radialStep === 0;
+        const outerPt = computeDestinationLatLng(lat, lng, deg, radiusMeters);
+
+        if (isRadialGuide) {
+          const isNorth = deg === 0;
+          L.polyline([[lat, lng], outerPt], {
+            color: isNorth ? "#ef4444" : YELLOW_PRIMARY,
+            weight: isNorth ? 2.2 : (isCardinal ? 1.6 : 1.0),
+            opacity: isNorth ? 0.95 : (isCardinal ? 0.85 : 0.45),
+            dashArray: isNorth ? null : (isCardinal ? "6, 4" : "3, 5"),
+            interactive: false
+          }).addTo(lockedCompassLayerGroup);
+        } else {
+          const tickPx = isMajor30 ? 9 : 5;
+          const innerTickRadius = Math.max(radiusMeters * 0.75, radiusMeters - tickPx * metersPerPixel);
+          const innerTickPt = computeDestinationLatLng(lat, lng, deg, innerTickRadius);
+          L.polyline([innerTickPt, outerPt], {
+            color: isMajor30 ? YELLOW_PRIMARY : YELLOW_SOFT,
+            weight: isMajor30 ? 1.4 : 0.9,
+            opacity: isMajor30 ? 0.85 : 0.6,
+            interactive: false
+          }).addTo(lockedCompassLayerGroup);
+        }
+      }
+
+      const labelDistMeters = radiusMeters + 14 * metersPerPixel;
+      for (let deg = 0; deg < 360; deg += labelStep) {
+        const labelPt = computeDestinationLatLng(lat, lng, deg, labelDistMeters);
+        const isCardinal = deg % 90 === 0;
+        const isMajor30 = deg % 30 === 0;
+        const dirText = cardinalMap[deg];
+
+        let text = `${deg}°`;
+        if (isCardinal) {
+          text = `${dirText} ${deg}°`;
+        } else if (dirText && labelStep >= 15) {
+          text = `${dirText} ${deg}°`;
+        }
+
+        const textRotation = (deg > 90 && deg < 270) ? (deg - 180) : deg;
+        const isNorth = deg === 0;
+
+        const badgeStyle = isNorth
+          ? "background:rgba(127,29,29,0.94);border:1px solid #ef4444;color:#fecaca;font-weight:800;font-size:10px;padding:1px 5px;border-radius:4px;"
+          : isCardinal
+            ? "background:rgba(8,12,20,0.92);border:1px solid #facc15;color:#facc15;font-weight:800;font-size:10px;padding:1px 5px;border-radius:4px;"
+            : isMajor30
+              ? "background:rgba(8,12,20,0.82);color:#fef08a;font-weight:700;font-size:9px;padding:0px 3px;border-radius:3px;"
+              : "color:#fef08a;font-weight:600;font-size:8.5px;text-shadow:0 1px 2px #000,0 0 4px #000;";
+
+        const html = `<div style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;white-space:nowrap;transform:rotate(${textRotation}deg);transform-origin:center center;"><span style="${badgeStyle}">${text}</span></div>`;
+
+        L.marker(labelPt, {
+          icon: L.divIcon({
+            className: "compass-geo-deg-wrap",
+            html,
+            iconSize: [52, 18],
+            iconAnchor: [26, 9]
+          }),
+          interactive: false
+        }).addTo(lockedCompassLayerGroup);
+      }
+
+      L.circleMarker([lat, lng], {
+        radius: 5,
+        color: "#090d16",
+        weight: 1.6,
+        fillColor: YELLOW_PRIMARY,
+        fillOpacity: 1,
+        interactive: false
+      }).addTo(lockedCompassLayerGroup);
+
+      L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: "compass-center-coord-wrap",
+          html: `<div style="text-align:center;white-space:nowrap;"><span style="background:rgba(8,12,20,0.9);border:1px solid rgba(250,204,21,0.65);color:#fef08a;font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;">${lat.toFixed(5)}, ${lng.toFixed(5)}</span></div>`,
+          iconSize: [140, 20],
+          iconAnchor: [70, -8]
+        }),
+        interactive: false
+      }).addTo(lockedCompassLayerGroup);
+    }
+
+    function lockCompassToInput() {
+      const resolved = resolveSiteOrCoordInput(document.getElementById("compassTargetInput")?.value || "");
+      if (!resolved) { alert("Site ID atau koordinat tidak ditemukan."); return; }
+      let radiusMeters = parseFloat(document.getElementById("compassRadiusInput")?.value || "500");
+      if (isNaN(radiusMeters) || radiusMeters < 20) radiusMeters = 500;
+      lockedCompassState = { lat: resolved.lat, lng: resolved.lng, radiusMeters, label: `${resolved.label} | R: ${radiusMeters}m` };
+      azimuthMap.setView([resolved.lat, resolved.lng], 16);
+      renderGeographicCompass();
+      closeCompassLockModal();
+      document.getElementById("compassLockedLabel").textContent = lockedCompassState.label;
+      document.getElementById("compassActivePill").classList.add("visible");
+      document.getElementById("btnCompassToggle").classList.add("btn-compass-active");
+    }
+
+    function removeLockedCompass() {
+      lockedCompassState = null;
+      if (lockedCompassLayerGroup) lockedCompassLayerGroup.clearLayers();
+      closeCompassLockModal();
+      document.getElementById("compassActivePill")?.classList.remove("visible");
+      document.getElementById("btnCompassToggle")?.classList.remove("btn-compass-active");
+    }
+
+    /* ================= PENGGARIS & PENGUKURAN ================= */
+    function degToCompass16(deg) {
+      const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+      return dirs[Math.round(deg / 22.5) % 16];
+    }
+    function formatDistanceMeters(m) { return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`; }
+    function buildRulerBadgeHtml(azDeg, distMeters, isPreview = false) {
+      const backAz = (azDeg + 180) % 360;
+      return `<div class="ruler-callout-card" style="${isPreview ? 'border-style:dashed;opacity:0.92;' : ''}"><div>Azimuth: <strong>${azDeg.toFixed(1)}° (${degToCompass16(azDeg)})</strong></div><div>Jarak: <span class="ruler-dist">${formatDistanceMeters(distMeters)}</span> <span>| Back: ${backAz.toFixed(1)}°</span></div></div>`;
+    }
+    function cancelActiveRulerStroke() {
+      rulerStartLatLng = null; rulerStartContainerPt = null;
+      if (rulerPreviewLine && rulerLayerGroup) { rulerLayerGroup.removeLayer(rulerPreviewLine); rulerPreviewLine = null; }
+      if (rulerPreviewBadge && rulerLayerGroup) { rulerLayerGroup.removeLayer(rulerPreviewBadge); rulerPreviewBadge = null; }
+    }
+    function exitRulerDrawMode() {
+      isRulerDrawMode = false; cancelActiveRulerStroke();
+      document.getElementById("btnRulerToggle")?.classList.remove("btn-tool-active");
+      const mapEl = document.getElementById("jatimAzimuthMap"); if (mapEl) mapEl.style.cursor = "";
+      if (azimuthMap) azimuthMap.dragging.enable();
+    }
+    function activateSingleRulerDraw() {
+      if (isRulerDrawMode) { exitRulerDrawMode(); return; }
+      isRulerDrawMode = true; cancelActiveRulerStroke();
+      document.getElementById("btnRulerToggle")?.classList.add("btn-tool-active");
+      const mapEl = document.getElementById("jatimAzimuthMap"); if (mapEl) mapEl.style.cursor = "crosshair";
+      if (azimuthMap) azimuthMap.dragging.disable();
+    }
+    function createHandleIcon(bg) { return L.divIcon({ className: "ruler-handle-icon", html: `<div class="ruler-handle-dot" style="background:${bg};"></div>`, iconSize: [20, 20], iconAnchor: [10, 10] }); }
+    function finalizeRulerStroke(endLatLng) {
+      if (!rulerStartLatLng || !rulerLayerGroup) return;
+      const startPt = rulerStartLatLng, dist = haversineMeters(startPt.lat, startPt.lng, endLatLng.lat, endLatLng.lng);
+      exitRulerDrawMode();
+      if (dist < 1) return;
+      const az = computeBearingDeg(startPt.lat, startPt.lng, endLatLng.lat, endLatLng.lng);
+      const line = L.polyline([startPt, endLatLng], { color: "#38bdf8", weight: 2.6 }).addTo(rulerLayerGroup);
+      const m1 = L.marker(startPt, { icon: createHandleIcon("#10b981"), draggable: true }).addTo(rulerLayerGroup);
+      const m2 = L.marker(endLatLng, { icon: createHandleIcon("#facc15"), draggable: true }).addTo(rulerLayerGroup);
+      const badge = L.marker(endLatLng, { icon: L.divIcon({ className: "ruler-badge-wrap", html: buildRulerBadgeHtml(az, dist), iconSize: [190, 42], iconAnchor: [0, 21] }), interactive: false }).addTo(rulerLayerGroup);
+      const sync = () => {
+        const p1 = m1.getLatLng(), p2 = m2.getLatLng();
+        line.setLatLngs([p1, p2]); badge.setLatLng(p2);
+        badge.setIcon(L.divIcon({ className: "ruler-badge-wrap", html: buildRulerBadgeHtml(computeBearingDeg(p1.lat, p1.lng, p2.lat, p2.lng), haversineMeters(p1.lat, p1.lng, p2.lat, p2.lng)), iconSize: [190, 42], iconAnchor: [0, 21] }));
+      };
+      m1.on("drag", sync); m2.on("drag", sync);
+      document.getElementById("btnClearRuler").style.display = "inline-flex";
+    }
+    function clearRulerMeasurements() { exitRulerDrawMode(); rulerLayerGroup?.clearLayers(); document.getElementById("btnClearRuler").style.display = "none"; }
+    function setupRulerEvents() {
+      if (!azimuthMap) return;
+      azimuthMap.on("click", (e) => {
+        const modal = document.getElementById("compassLockModal");
+        if (modal && modal.classList.contains("open")) {
+          const inp = document.getElementById("compassTargetInput");
+          if (inp) inp.value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+        }
+      });
+      azimuthMap.on("mousedown", (e) => {
+        if (!isRulerDrawMode || (e.originalEvent && e.originalEvent.button !== 0)) return;
+        if (!rulerStartLatLng) {
+          rulerStartLatLng = e.latlng; rulerStartContainerPt = e.containerPoint;
+          rulerPreviewLine = L.polyline([rulerStartLatLng, rulerStartLatLng], { color: "#facc15", weight: 2.2, dashArray: "5, 5" }).addTo(rulerLayerGroup);
+          rulerPreviewBadge = L.marker(rulerStartLatLng, { icon: L.divIcon({ className: "ruler-badge-wrap", html: buildRulerBadgeHtml(0, 0, true), iconSize: [190, 42], iconAnchor: [0, 21] }), interactive: false }).addTo(rulerLayerGroup);
+        } else finalizeRulerStroke(e.latlng);
+      });
+      azimuthMap.on("mousemove", (e) => {
+        if (!isRulerDrawMode || !rulerStartLatLng) return;
+        rulerPreviewLine?.setLatLngs([rulerStartLatLng, e.latlng]);
+        if (rulerPreviewBadge) {
+          rulerPreviewBadge.setLatLng(e.latlng);
+          rulerPreviewBadge.setIcon(L.divIcon({ className: "ruler-badge-wrap", html: buildRulerBadgeHtml(computeBearingDeg(rulerStartLatLng.lat, rulerStartLatLng.lng, e.latlng.lat, e.latlng.lng), haversineMeters(rulerStartLatLng.lat, rulerStartLatLng.lng, e.latlng.lat, e.latlng.lng), true), iconSize: [190, 42], iconAnchor: [0, 21] }));
+        }
+      });
+      azimuthMap.on("mouseup", (e) => { if (isRulerDrawMode && rulerStartLatLng && rulerStartContainerPt && e.containerPoint.distanceTo(rulerStartContainerPt) > 12) finalizeRulerStroke(e.latlng); });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") { exitRulerDrawMode(); closeCompassLockModal(); toggleBoardCardExpand(false); } });
+    }
+
+    async function fetchWithRetry(queryUrl, maxRetries = 3) {
+      let lastErr;
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          const res = await fetch(`${queryUrl}&retry=${attempt}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await res.json();
+          if (json.status !== "ok") throw new Error(json.message || "Respons server tidak valid");
+          return json;
+        } catch (err) { lastErr = err; if (attempt < maxRetries) await new Promise(r => setTimeout(r, 700 * attempt)); }
+      }
+      throw lastErr;
+    }
+
+    async function syncFromGoogleDrive(forceDownload = false) {
+      if (!DRIVE_GCELL_API_URL || !DRIVE_GCELL_API_URL.startsWith("https://")) return false;
+      const cached = await KmlCacheDB.load();
+      const hasLocalCache = cached && cached.sectors && cached.sectors.length > 0;
+      try {
+        if (!hasLocalCache) setKmlStatus("Memeriksa data GCell di Google Drive...", "loading");
+        const meta = await (await fetch(`${DRIVE_GCELL_API_URL}?action=meta&t=${Date.now()}`)).json();
+        if (meta.status !== "ok") { setKmlStatus(meta.message || "Belum ada file di folder Drive.", gcellSectors.length ? "active" : "idle"); return false; }
+        const remoteVersion = `${meta.fileId}_${meta.updatedTime}`;
+        if (!forceDownload && hasLocalCache && cached.driveVersion === remoteVersion) {
+          setKmlStatus(`Siap (${cached.scope || "ALL"}): ${gcellSectors.length.toLocaleString()} sektor & ${gcellSitePoints.length.toLocaleString()} site (${cached.updatedAt || "-"})`, "active");
+          return true;
+        }
+        if (meta.fileType === "json" || (meta.fileName && meta.fileName.toLowerCase().endsWith(".json"))) {
+          setKmlStatus(`Memuat ${meta.fileName}...`, "loading");
+          const dataJson = await fetchWithRetry(`${DRIVE_GCELL_API_URL}?action=json&t=${Date.now()}&fileId=${encodeURIComponent(meta.fileId)}`, 3);
+          const payload = dataJson.payload || {};
+          gcellSectors = hydrateCompactSectors(payload.sectors || []);
+          gcellSitePoints = payload.sitePoints || [];
+          const nowStr = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date());
+          await KmlCacheDB.save({ sectors: payload.sectors || [], sitePoints: gcellSitePoints, scope: payload.scope || "ALL", driveVersion: remoteVersion, updatedAt: nowStr });
+          setKmlStatus(`Tersimpan (${payload.scope || "ALL"}): ${gcellSectors.length.toLocaleString()} sektor & ${gcellSitePoints.length.toLocaleString()} site (${nowStr})`, "active");
+          renderVisibleAzimuth(); renderDataSiteResults(false); fitMapToLoadedGcell();
+          return true;
+        }
+        return false;
+      } catch (err) {
+        setKmlStatus(`Gagal sinkron Drive (${err.message}).`, gcellSectors.length ? "active" : "idle");
+        return false;
+      }
+    }
+
+    function computeSectorCoords(lat, lng, azimuthDeg, beamwidthDeg = 65, radiusMeters = 350, steps = 16) {
+      const az = parseFloat(azimuthDeg), bw = Math.min(Math.max(parseFloat(beamwidthDeg) || 65, 10), 360), rad = Math.min(Math.max(parseFloat(radiusMeters) || 350, 60), 5000);
+      const coords = [[lat, lng]], startAngle = az - bw / 2, endAngle = az + bw / 2, earthRadius = 6378137, latRad = (lat * Math.PI) / 180;
+      for (let i = 0; i <= steps; i++) {
+        const bearing = ((startAngle + ((endAngle - startAngle) * i) / steps) * Math.PI) / 180;
+        coords.push([lat + (((rad * Math.cos(bearing)) / earthRadius) * 180) / Math.PI, lng + (((rad * Math.sin(bearing)) / (earthRadius * Math.cos(latRad))) * 180) / Math.PI]);
+      }
+      coords.push([lat, lng]);
+      return coords;
+    }
+    function computeBoresightLine(lat, lng, azimuthDeg, radiusMeters = 350) {
+      const az = parseFloat(azimuthDeg); if (isNaN(az)) return null;
+      const rad = Math.min(Math.max(parseFloat(radiusMeters) || 350, 60), 5000) * 1.08, earthRadius = 6378137, latRad = (lat * Math.PI) / 180, bearing = (az * Math.PI) / 180;
+      return [[lat, lng], [lat + (((rad * Math.cos(bearing)) / earthRadius) * 180) / Math.PI, lng + (((rad * Math.sin(bearing)) / (earthRadius * Math.cos(latRad))) * 180) / Math.PI]];
+    }
+    function computeBearingDeg(lat1, lng1, lat2, lng2) {
+      const toRad = (d) => (d * Math.PI) / 180, toDeg = (r) => (r * 180) / Math.PI;
+      const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
+      const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+    function haversineMeters(lat1, lng1, lat2, lng2) {
+      const R = 6378137, toRad = (d) => (d * Math.PI) / 180;
+      const a = Math.sin(toRad(lat2 - lat1) / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lng2 - lng1) / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function initJatimAzimuthMap() {
+      canvasRenderer = L.canvas({ padding: 0.4 });
+      azimuthMap = L.map("jatimAzimuthMap", { center: JATIM_CENTER, zoom: JATIM_ZOOM, preferCanvas: true, attributionControl: false });
+      satelliteBaseLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }).addTo(azimuthMap);
+      hybridLabelLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, opacity: 0.85 }).addTo(azimuthMap);
+      azimuthMap._placeLabelLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, opacity: 0.9 }).addTo(azimuthMap);
+      darkBaseLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 19 });
+
+      sectorLayerGroup = L.layerGroup().addTo(azimuthMap);
+      towerDotLayerGroup = L.layerGroup().addTo(azimuthMap);
+      labelLayerGroup = L.layerGroup().addTo(azimuthMap);
+      rulerLayerGroup = L.layerGroup().addTo(azimuthMap);
+      lockedCompassLayerGroup = L.layerGroup().addTo(azimuthMap);
+      targetSiteHighlightLayer = L.layerGroup().addTo(azimuthMap);
+
+      azimuthMap.on("moveend zoomend", () => { renderVisibleAzimuth(); if (lockedCompassState) renderGeographicCompass(); });
+      setupRulerEvents();
+      setTimeout(() => azimuthMap.invalidateSize(), 350);
+    }
+
+    function toggleBasemap() {
+      const btn = document.getElementById("btnBasemapToggle");
+      if (currentBasemapMode === "HYBRID") {
+        azimuthMap.removeLayer(hybridLabelLayer); azimuthMap.removeLayer(azimuthMap._placeLabelLayer);
+        currentBasemapMode = "SATELLITE"; btn.textContent = "🌍 Satellite";
+      } else if (currentBasemapMode === "SATELLITE") {
+        azimuthMap.removeLayer(satelliteBaseLayer); darkBaseLayer.addTo(azimuthMap);
+        currentBasemapMode = "DARK"; btn.textContent = "🌑 Dark";
+      } else {
+        azimuthMap.removeLayer(darkBaseLayer); satelliteBaseLayer.addTo(azimuthMap); hybridLabelLayer.addTo(azimuthMap); azimuthMap._placeLabelLayer.addTo(azimuthMap);
+        currentBasemapMode = "HYBRID"; btn.textContent = "🛰 Hybrid";
+      }
+    }
+
+    function renderVisibleAzimuth() {
+      if (!azimuthMap || !sectorLayerGroup) return;
+      sectorLayerGroup.clearLayers(); towerDotLayerGroup.clearLayers(); labelLayerGroup.clearLayers();
+      const show5G = document.getElementById("chk5G").checked, show4G = document.getElementById("chk4G").checked, show2G = document.getElementById("chk2G").checked, showLabels = document.getElementById("chkLabels").checked;
+      const bounds = azimuthMap.getBounds().pad(0.25), zoom = azimuthMap.getZoom();
+      for (const sec of gcellSectors) {
+        if ((sec.tech === "5G" && !show5G) || (sec.tech === "4G" && !show4G) || (sec.tech === "2G" && !show2G)) continue;
+        if (!bounds.contains([sec.lat, sec.lng]) || !sec.coords) continue;
+        L.polygon(sec.coords, { renderer: canvasRenderer, color: sec.color, weight: zoom >= 14 ? 2.2 : 1.6, fillColor: sec.color, fillOpacity: 0.18 })
+          .bindPopup(`<strong>${sec.siteId}</strong> — ${sec.btsName}<br>Band: ${sec.band} | Azimuth: ${sec.azimuth}°`)
+          .addTo(sectorLayerGroup);
+      }
+      for (const pt of gcellSitePoints) {
+        if (!bounds.contains([pt.lat, pt.lng])) continue;
+        if (zoom >= 10) L.circleMarker([pt.lat, pt.lng], { renderer: canvasRenderer, radius: 3, color: "#0f172a", weight: 1, fillColor: "#facc15", fillOpacity: 0.95 }).addTo(towerDotLayerGroup);
+        if (showLabels && zoom >= 11.5) L.marker([pt.lat, pt.lng], { icon: L.divIcon({ className: "gcell-site-label", html: `<span>${pt.neName || pt.siteId}</span>`, iconSize: [140, 14], iconAnchor: [-6, 7] }), interactive: false }).addTo(labelLayerGroup);
+      }
+    }
+
+    async function handleKmlFiles(fileList) {
+      if (!fileList || fileList.length === 0) return;
+      const file = fileList[0];
+      if (file.name.toLowerCase().endsWith(".json")) {
+        const parsed = JSON.parse(await file.text());
+        gcellSectors = hydrateCompactSectors(parsed.sectors || []);
+        gcellSitePoints = parsed.sitePoints || [];
+        renderVisibleAzimuth(); renderDataSiteResults(false); fitMapToLoadedGcell();
+      }
+    }
+
+    function fitMapToLoadedGcell() {
+      if (!azimuthMap || gcellSitePoints.length === 0) return;
+      const bounds = L.latLngBounds(gcellSitePoints.slice(0, 2000).map(p => [p.lat, p.lng]));
+      if (bounds.isValid()) azimuthMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
+    }
+
+    async function restoreSavedKmlFromCache() {
+      const cached = await KmlCacheDB.load();
+      if (cached && ((cached.sectors && cached.sectors.length > 0) || (cached.sitePoints && cached.sitePoints.length > 0))) {
+        gcellSectors = hydrateCompactSectors(cached.sectors || []);
+        gcellSitePoints = cached.sitePoints || [];
+        setKmlStatus(`Siap (${cached.scope || "ALL"}): ${gcellSectors.length.toLocaleString()} sektor & ${gcellSitePoints.length.toLocaleString()} site`, "active");
+        renderVisibleAzimuth(); renderDataSiteResults(false); fitMapToLoadedGcell();
+      }
+    }
+
+    function zoomToSiteById(rawId) {
+      const target = (rawId || "").trim().toUpperCase();
+      if (!target || !azimuthMap) return;
+      const pt = gcellSitePoints.find(p => (p.siteId || "").toUpperCase().includes(target));
+      if (pt) focusMapOnTargetSite({ lat: pt.lat, lng: pt.lng, siteId: pt.siteId, neName: pt.neName }, null);
+    }
+
+    function resetJatimMap() { if (azimuthMap) azimuthMap.setView(JATIM_CENTER, JATIM_ZOOM); }
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      initJatimAzimuthMap();
+      renderDataSiteResults(false);
+      syncBoardSheetBySiteId("", true);
+      await restoreSavedKmlFromCache();
+      await syncFromGoogleDrive(false);
+    });
+  </script>
+</body>
+</html>
