@@ -46,7 +46,23 @@
     }
     .azimuth-main-card { height: 100%; }
     .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
-    .card-title { font-size: 12px; font-weight: 800; color: #f8fafc; letter-spacing: 0.2px; }
+    .card-title { font-size: 12px; font-weight: 800; color: #f8fafc; letter-spacing: 0.2px; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .cluster-active-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      background: rgba(250, 204, 21, 0.16);
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      color: #fef08a;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+    .cluster-active-badge.visible { display: inline-flex; }
 
     /* KOLOM KANAN */
     .right-analytics-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -66,6 +82,7 @@
     .data-site-status-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-muted); }
     .site-found-badge { color: #34d399; font-weight: 700; }
     .site-notfound-badge { color: #f87171; font-weight: 700; }
+    .site-warn-badge { color: #facc15; font-weight: 600; }
     .tech-pill { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 9.5px; font-weight: 800; }
     .tech-5G { background: rgba(229, 103, 177, 0.2); color: #f472b6; border: 1px solid rgba(229, 103, 177, 0.45); }
     .tech-4G { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45); }
@@ -178,7 +195,10 @@
       <!-- KOLOM KIRI: LIVE AZIMUTH MAP -->
       <div class="card azimuth-main-card">
         <div class="card-header">
-          <span class="card-title">🧭 Live Azimuth — Jawa Timur</span>
+          <span class="card-title">
+            🧭 Live Azimuth — Jawa Timur
+            <span class="cluster-active-badge" id="mapClusterBadge">CLUSTER: ALL</span>
+          </span>
           <div class="map-toolbar">
             <span class="live-badge-map">● SATELLITE GCELL</span>
             <select id="azimuthJobSelect" class="map-scope-select" style="border-color: rgba(59, 130, 246, 0.75); color: #ffffff;" onchange="handleAzimuthJobSwitch(this.value)" title="Pindah Jenis Pekerjaan">
@@ -275,7 +295,10 @@
         <!-- CARD DATA SITE -->
         <div class="card" id="dataSiteCard">
           <div class="card-header">
-            <span class="card-title">🗂️ Data Site (2G / 4G / 5G)</span>
+            <span class="card-title">
+              🗂️ Data Site (2G / 4G / 5G)
+              <span class="cluster-active-badge" id="siteClusterBadge">CLUSTER: ALL</span>
+            </span>
             <div style="display:flex;align-items:center;gap:5px;">
               <span class="live-badge-map" id="masterSheetSourceBadge">● LIVE LOOKUP READY</span>
               <button class="btn-map-tool" onclick="syncMasterSpreadsheet(true)">↻ Sync Sheet</button>
@@ -356,9 +379,237 @@
     const DRIVE_GCELL_API_URL = "https://script.google.com/macros/s/AKfycbwK-cOzap0_2IlErZfuBySxqprR0xe2vpMG46JI9S1g4ZQK2shGn7e2mSJ5G8NXPU6x6Q/exec";
     const DEFAULT_MASTER_SHEET_API_URL = DRIVE_GCELL_API_URL;
 
+    /* ================= FILTER CLUSTER GLOBAL (SINKRON DENGAN INDUK) ================= */
+    let siteClusterMap = {};
+    let gcellBaseStatusText = "Memeriksa data GCell...";
+    let gcellBaseStatusState = "idle";
+
+    function normalizeClusterName(val) {
+      const clean = String(val ?? "ALL").trim().toUpperCase().replace(/\s+/g, " ");
+      if (!clean || clean === "ALL" || clean === "SEMUA" || clean === "SEMUA CLUSTER") return "ALL";
+      return clean;
+    }
+
+    function readClusterFromUrl() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        return normalizeClusterName(params.get("cluster") || params.get("selectedCluster") || "ALL");
+      } catch (e) {
+        return "ALL";
+      }
+    }
+
+    let selectedGlobalCluster = readClusterFromUrl();
+
+    function extractClusterField(obj) {
+      if (!obj || typeof obj !== "object") return "";
+      const directKeys = [
+        "cluster", "CLUSTER", "Cluster", "klaster", "KLASTER",
+        "cluster_name", "CLUSTER_NAME", "cluster_nop", "CLUSTER_NOP",
+        "cluster_mc", "CLUSTER_MC", "sub_area", "SUB_AREA", "subarea", "Sub Area"
+      ];
+      for (const k of directKeys) {
+        if (obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== "") {
+          const val = normalizeClusterName(obj[k]);
+          return val === "ALL" ? "" : val;
+        }
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        const nk = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+        if ((nk === "cluster" || nk === "klaster" || nk === "clustername" || nk === "clusternop" || nk === "subarea") && v !== undefined && v !== null && String(v).trim() !== "") {
+          const val = normalizeClusterName(v);
+          return val === "ALL" ? "" : val;
+        }
+      }
+      return "";
+    }
+
+    function getSiteIdLookupKeys(rawId) {
+      const raw = String(rawId || "").trim().toUpperCase();
+      if (!raw || raw === "-") return [];
+      const keys = [raw];
+      const match = raw.match(/([A-Z]{2,4}\d{3,5})/);
+      if (match && match[1] !== raw) keys.push(match[1]);
+      return keys;
+    }
+
+    function resolveItemCluster(item) {
+      const own = extractClusterField(item);
+      if (own) return own;
+      const candidates = [item?.siteId, item?.site_id, item?.SITE_ID, item?.neName, item?.btsName];
+      for (const c of candidates) {
+        for (const k of getSiteIdLookupKeys(c)) {
+          if (siteClusterMap[k]) return siteClusterMap[k];
+        }
+      }
+      return "";
+    }
+
+    function updateClusterBadges() {
+      const isFiltered = selectedGlobalCluster !== "ALL";
+      ["mapClusterBadge", "siteClusterBadge"].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = isFiltered ? `CLUSTER: ${selectedGlobalCluster}` : "CLUSTER: ALL";
+        el.classList.toggle("visible", isFiltered);
+      });
+    }
+
+    function mergeSiteClusterMap(incomingMap) {
+      if (!incomingMap || typeof incomingMap !== "object") return false;
+      let added = 0;
+      for (const [rawKey, rawCluster] of Object.entries(incomingMap)) {
+        const normCluster = normalizeClusterName(rawCluster);
+        if (!normCluster || normCluster === "ALL") continue;
+        for (const k of getSiteIdLookupKeys(rawKey)) {
+          if (siteClusterMap[k] !== normCluster) {
+            siteClusterMap[k] = normCluster;
+            added++;
+          }
+        }
+      }
+      return added > 0;
+    }
+
+    function getFilteredGcellData() {
+      if (selectedGlobalCluster === "ALL") {
+        return {
+          sectors: gcellSectors,
+          sitePoints: gcellSitePoints,
+          mode: "ALL",
+          hasOwnCluster: false
+        };
+      }
+
+      const hasOwnCluster =
+        gcellSectors.some(s => extractClusterField(s) !== "") ||
+        gcellSitePoints.some(p => extractClusterField(p) !== "");
+      const anyClusterInfo =
+        hasOwnCluster ||
+        gcellSectors.some(s => resolveItemCluster(s) !== "") ||
+        gcellSitePoints.some(p => resolveItemCluster(p) !== "");
+
+      const matchedSectors = gcellSectors.filter(s => resolveItemCluster(s) === selectedGlobalCluster);
+      const matchedPoints = gcellSitePoints.filter(p => resolveItemCluster(p) === selectedGlobalCluster);
+
+      if (matchedSectors.length > 0 || matchedPoints.length > 0) {
+        return {
+          sectors: matchedSectors,
+          sitePoints: matchedPoints,
+          mode: "FILTERED",
+          hasOwnCluster
+        };
+      }
+
+      if (!anyClusterInfo) {
+        return {
+          sectors: gcellSectors,
+          sitePoints: gcellSitePoints,
+          mode: "UNMAPPED",
+          hasOwnCluster: false
+        };
+      }
+
+      return {
+        sectors: [],
+        sitePoints: [],
+        mode: "EMPTY_MATCH",
+        hasOwnCluster
+      };
+    }
+
+    function applyGlobalCluster(clusterVal, incomingMap = null, shouldFitMap = true) {
+      const mapUpdated = mergeSiteClusterMap(incomingMap);
+      const next = normalizeClusterName(clusterVal);
+      const changed = next !== selectedGlobalCluster;
+      selectedGlobalCluster = next;
+
+      updateClusterBadges();
+      renderVisibleAzimuth();
+      renderDataSiteResults(false);
+
+      if (changed || (mapUpdated && selectedGlobalCluster !== "ALL")) {
+        lastAutoZoomedSiteKey = "";
+        if (shouldFitMap && azimuthMap) {
+          fitMapToLoadedGcell();
+        }
+        const currentSearch = (document.getElementById("dataSiteSearchInput")?.value || "").trim().toUpperCase();
+        if (!currentSearch) {
+          syncBoardSheetBySiteId("", true);
+        }
+      }
+    }
+
+    window.setGlobalCluster = (clusterVal, mapObj) => applyGlobalCluster(clusterVal, mapObj || null, true);
+    window.applyClusterFilter = (clusterVal, mapObj) => applyGlobalCluster(clusterVal, mapObj || null, true);
+    window.getAzimuthState = () => ({
+      cluster: selectedGlobalCluster,
+      mappedSitesCount: Object.keys(siteClusterMap).length,
+      totalSectors: gcellSectors.length,
+      totalSitePoints: gcellSitePoints.length
+    });
+
+    function extractClusterFromMessage(data) {
+      if (!data || typeof data !== "object") return null;
+      const type = String(data.type || data.action || "").toUpperCase();
+      const isClusterType =
+        type === "SET_CLUSTER" ||
+        type === "FILTER_CLUSTER" ||
+        type === "CLUSTER_CHANGE" ||
+        type === "SYNC_FILTER" ||
+        type === "APPLY_FILTER" ||
+        type === "JOB_SWITCHED" ||
+        type === "PARENT_STATE";
+      const hasClusterProp =
+        "cluster" in data || "selectedCluster" in data || "filterCluster" in data;
+
+      if (isClusterType && hasClusterProp) return data.cluster ?? data.selectedCluster ?? data.filterCluster;
+      if (!type && hasClusterProp) return data.cluster ?? data.selectedCluster ?? data.filterCluster;
+      if (isClusterType && typeof data.value === "string") return data.value;
+      return null;
+    }
+
+    window.addEventListener("message", (event) => {
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      const type = String(data.type || data.action || "").toUpperCase();
+
+      if (type === "REFRESH" || type === "REFRESH_DATA" || type === "RELOAD_DATA") {
+        syncFromGoogleDrive(true);
+        syncMasterSpreadsheet(true);
+        syncBoardSheetBySiteId(document.getElementById("dataSiteSearchInput")?.value || "", true);
+        return;
+      }
+
+      const incomingMap = (data.siteClusterMap && typeof data.siteClusterMap === "object")
+        ? data.siteClusterMap
+        : (data.dapotMap && typeof data.dapotMap === "object" ? data.dapotMap : null);
+      const incomingCluster = extractClusterFromMessage(data);
+
+      if (incomingCluster !== null) {
+        applyGlobalCluster(incomingCluster, incomingMap, true);
+      } else if (incomingMap) {
+        applyGlobalCluster(selectedGlobalCluster, incomingMap, true);
+      }
+    });
+
+    function requestActiveFilterFromParent() {
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "REQUEST_CLUSTER", source: "azimute" }, "*");
+        }
+      } catch (e) {}
+    }
+
     function handleAzimuthJobSwitch(val) {
       if (val === "Maintenance") {
-        window.top.location.href = ACHIEVEMENT_PAGE_URL;
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "SWITCH_JOB", job: "Maintenance" }, "*");
+          const jobSel = document.getElementById("azimuthJobSelect");
+          if (jobSel) jobSel.value = "Azimute";
+        } else {
+          window.top.location.href = ACHIEVEMENT_PAGE_URL;
+        }
       }
     }
 
@@ -405,7 +656,7 @@
     }
 
     function escapeHtmlSafe(str) {
-      return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
 
     function resolveNeNameForQuery(rawQuery) {
@@ -431,11 +682,26 @@
       const titleEl = document.getElementById("boardCardTitle");
       if (!titleEl) return;
       const resolvedName = (explicitNeName && explicitNeName !== "-") ? explicitNeName : resolveNeNameForQuery(rawQuery);
-      titleEl.textContent = resolvedName ? `📋 ${resolvedName}` : "📋 Data Board";
+      const clusterTag = (!resolvedName && selectedGlobalCluster !== "ALL") ? ` — ${selectedGlobalCluster}` : "";
+      titleEl.textContent = resolvedName ? `📋 ${resolvedName}` : `📋 Data Board${clusterTag}`;
+    }
+
+    function resolveBoardRowCluster(row) {
+      if (!row || typeof row !== "object") return "";
+      const direct = extractClusterField(row);
+      if (direct) return direct;
+      const idCandidates = [row.siteId, row.site_id, row.SITE_ID, row.colB, row.colE];
+      for (const c of idCandidates) {
+        for (const k of getSiteIdLookupKeys(c)) {
+          if (siteClusterMap[k]) return siteClusterMap[k];
+        }
+      }
+      return "";
     }
 
     async function syncBoardSheetBySiteId(rawSiteId, forceRefresh = false, explicitNeName = "") {
       const q = (rawSiteId || "").trim().toUpperCase();
+      const cacheKey = `${selectedGlobalCluster}::${q}`;
       const statusEl = document.getElementById("boardSyncStatus");
       const countEl = document.getElementById("boardMatchCount");
       const tbodyEl = document.getElementById("boardSyncTbody");
@@ -444,8 +710,8 @@
       const thAA = document.getElementById("thBoardColAA");
 
       updateBoardCardTitleWithNeName(q, explicitNeName);
-      if (!forceRefresh && lastBoardQueriedKey === q) return;
-      lastBoardQueriedKey = q;
+      if (!forceRefresh && lastBoardQueriedKey === cacheKey) return;
+      lastBoardQueriedKey = cacheKey;
 
       const apiUrl = getMasterSheetUrl();
       if (!apiUrl) {
@@ -457,7 +723,8 @@
 
       try {
         const sep = apiUrl.includes("?") ? "&" : "?";
-        const res = await fetch(`${apiUrl}${sep}action=board&site_id=${encodeURIComponent(q)}&t=${Date.now()}`);
+        const clusterParam = selectedGlobalCluster !== "ALL" ? `&cluster=${encodeURIComponent(selectedGlobalCluster)}` : "";
+        const res = await fetch(`${apiUrl}${sep}action=board&site_id=${encodeURIComponent(q)}${clusterParam}&t=${Date.now()}`);
         const json = await res.json();
         if (json.status !== "ok") throw new Error(json.message || "Gagal memuat Sheet Board");
 
@@ -467,11 +734,15 @@
           if (thAA && json.headers.colAA) thAA.textContent = json.headers.colAA;
         }
 
-        const rows = Array.isArray(json.data) ? json.data : [];
+        let rows = Array.isArray(json.data) ? json.data : [];
+        if (selectedGlobalCluster !== "ALL" && rows.some(r => resolveBoardRowCluster(r) !== "")) {
+          rows = rows.filter(r => resolveBoardRowCluster(r) === selectedGlobalCluster);
+        }
+
         if (countEl) countEl.textContent = rows.length;
 
         if (rows.length === 0) {
-          if (statusEl) statusEl.textContent = q ? `Tidak ada data di Kolom B / E untuk "${q}"` : "Sheet Board kosong";
+          if (statusEl) statusEl.textContent = q ? `Tidak ada data di Kolom B / E untuk "${q}"` : (selectedGlobalCluster !== "ALL" ? `Tidak ada data Board pada Cluster ${selectedGlobalCluster}` : "Sheet Board kosong");
           if (tbodyEl) tbodyEl.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:16px;">Tidak ada kecocokan ID pada Kolom B atau E</td></tr>`;
           return;
         }
@@ -562,9 +833,10 @@
       const electricalTilt = pickAnyKey(rawRow, lowerMap, ["electrical_tilt", "ELECTRICAL_TILT", "Electrical Tilt", "electricalTilt", "etilt", "e_tilt", "e-tilt"]) || "-";
       const mechanicalTilt = pickAnyKey(rawRow, lowerMap, ["mechanical_tilt", "MECHANICAL_TILT", "Mechanical Tilt", "mechanicalTilt", "mtilt", "m_tilt", "m-tilt"]) || "-";
       const antennaType = pickAnyKey(rawRow, lowerMap, ["antenna_type", "ANTENNA_TYPE", "Antenna Type", "antennaType", "antenna", "antena"]) || "-";
+      const cluster = pickAnyKey(rawRow, lowerMap, ["cluster", "CLUSTER", "Cluster", "klaster", "KLASTER", "cluster_name", "CLUSTER_NAME", "cluster_nop", "CLUSTER_NOP", "cluster_mc", "CLUSTER_MC", "sub_area", "SUB_AREA", "subarea", "Sub Area"]);
       const lat = parseFloat(pickAnyKey(rawRow, lowerMap, ["lat", "latitude", "latitude_fix", "LAT", "LATITUDE"]));
       const lng = parseFloat(pickAnyKey(rawRow, lowerMap, ["lng", "lon", "longitude", "longitude_fix", "LNG", "LON", "LONGITUDE"]));
-      return { tech: classifyTechBucket(teknologi, techLabel), siteId, btsName, neName: btsName, ci, neId, teknologi, band, sectorIdReg, antennaHeight, azimuth, electricalTilt, mechanicalTilt, antennaType, lat, lng };
+      return { tech: classifyTechBucket(teknologi, techLabel), siteId, btsName, neName: btsName, ci, neId, teknologi, band, sectorIdReg, antennaHeight, azimuth, electricalTilt, mechanicalTilt, antennaType, cluster, lat, lng };
     }
 
     function splitCellsIntoTechBuckets(rawCellsArray) {
@@ -629,7 +901,8 @@
         tech: s.tech, siteId: s.siteId || "-", btsName: s.btsName || s.neName || s.siteId || "-", neName: s.neName || s.siteId || "-",
         ci: s.ci || s.cellName || "-", neId: s.neId || "-", teknologi: s.teknologi || s.tech || "-", band: s.band || s.tech || "-",
         sectorIdReg: s.sectorIdReg || "-", antennaHeight: s.antennaHeight || s.height || "-", azimuth: s.azimuth !== undefined ? s.azimuth : "-",
-        electricalTilt: s.electricalTilt || s.eTilt || "-", mechanicalTilt: s.mechanicalTilt || s.mTilt || "-", antennaType: s.antennaType || "-", lat: s.lat, lng: s.lng
+        electricalTilt: s.electricalTilt || s.eTilt || "-", mechanicalTilt: s.mechanicalTilt || s.mTilt || "-", antennaType: s.antennaType || "-",
+        cluster: s.cluster || resolveItemCluster(s) || "", lat: s.lat, lng: s.lng
       });
       return {
         "2G": gcellSectors.filter(s => s.tech === "2G").map(mapSectorToDataRow),
@@ -688,13 +961,33 @@
       marker.bindPopup(`
         <div style="min-width:190px">
           <div style="font-size:9.5px;font-weight:800;color:#38bdf8;text-transform:uppercase;">🎯 Target Data Site</div>
-          <div style="font-size:13px;font-weight:800;color:#ffffff;margin-top:2px;">${coordInfo.siteId}</div>
-          <div style="font-size:11px;color:#e2e8f0;">${coordInfo.neName || ""}</div>
+          <div style="font-size:13px;font-weight:800;color:#ffffff;margin-top:2px;">${escapeHtmlSafe(coordInfo.siteId)}</div>
+          <div style="font-size:11px;color:#e2e8f0;">${escapeHtmlSafe(coordInfo.neName || "")}</div>
           <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${coordInfo.lat.toFixed(5)}, ${coordInfo.lng.toFixed(5)}</div>
           ${countBadge}
         </div>
       `).openPopup();
       azimuthMap.flyTo([coordInfo.lat, coordInfo.lng], 16, { duration: 1.0 });
+    }
+
+    function renderDataSiteRowsHtml(rowsToRender, cols) {
+      return rowsToRender.slice(0, 120).map(row => {
+        const cellsHtml = cols.map(col => {
+          const rawVal = row[col.key] !== undefined && row[col.key] !== null && row[col.key] !== "" ? row[col.key] : "-";
+          const safeVal = escapeHtmlSafe(rawVal);
+          if (col.key === "teknologi") {
+            const upperT = String(rawVal).toUpperCase();
+            const pillCls = upperT.includes("5G") ? "tech-5G" : upperT.includes("2G") ? "tech-2G" : "tech-4G";
+            return `<td><span class="tech-pill ${pillCls}">${safeVal}</span></td>`;
+          }
+          if (col.key === "siteId") return `<td><strong>${safeVal}</strong></td>`;
+          if (col.key === "azimuth" && rawVal !== "-") return `<td style="color:#38bdf8;font-weight:700;">${safeVal}°</td>`;
+          return `<td>${safeVal}</td>`;
+        }).join("");
+        const safeSiteIdAttr = escapeHtmlSafe(row.siteId || "");
+        const safeNeNameAttr = escapeHtmlSafe(row.btsName || row.neName || row.siteId || "");
+        return `<tr data-site-id="${safeSiteIdAttr}" data-ne-name="${safeNeNameAttr}" onclick="zoomToSiteById(this.dataset.siteId); syncBoardSheetBySiteId(this.dataset.siteId, false, this.dataset.neName);">${cellsHtml}</tr>`;
+      }).join("");
     }
 
     function renderDataSiteResults(triggerAutoZoom = false) {
@@ -706,39 +999,88 @@
 
       const query = (searchEl ? searchEl.value : "").trim().toUpperCase();
       const datasets = getActiveMasterDatasets();
-      const matchRow = (row) => query && ((row.siteId || "").toUpperCase().includes(query) || (row.btsName || "").toUpperCase().includes(query));
+      const cols = SHEET_COLUMNS_CONFIG[activeDataSiteSheet] || DATA_SITE_COLUMNS;
+      theadEl.innerHTML = `<tr>${cols.map(c => `<th>${escapeHtmlSafe(c.label)}</th>`).join("")}</tr>`;
 
-      const matched5G = query ? datasets["5G"].filter(matchRow) : [];
-      const matched4G = query ? datasets["4G"].filter(matchRow) : [];
-      const matched2G = query ? datasets["2G"].filter(matchRow) : [];
+      const anyMasterCluster =
+        datasets["5G"].some(r => resolveItemCluster(r) !== "") ||
+        datasets["4G"].some(r => resolveItemCluster(r) !== "") ||
+        datasets["2G"].some(r => resolveItemCluster(r) !== "");
+      const inSelectedCluster = (row) =>
+        selectedGlobalCluster === "ALL" ||
+        !anyMasterCluster ||
+        resolveItemCluster(row) === selectedGlobalCluster;
+
+      const scoped5G = datasets["5G"].filter(inSelectedCluster);
+      const scoped4G = datasets["4G"].filter(inSelectedCluster);
+      const scoped2G = datasets["2G"].filter(inSelectedCluster);
+
+      if (!query) {
+        lastAutoZoomedSiteKey = "";
+        if (selectedGlobalCluster !== "ALL" && anyMasterCluster) {
+          document.getElementById("cntSheet5G").textContent = scoped5G.length;
+          document.getElementById("cntSheet4G").textContent = scoped4G.length;
+          document.getElementById("cntSheet2G").textContent = scoped2G.length;
+          document.getElementById("cntSheetAll").textContent = scoped5G.length + scoped4G.length + scoped2G.length;
+
+          const rowsToRender = activeDataSiteSheet === "5G" ? scoped5G : activeDataSiteSheet === "4G" ? scoped4G : activeDataSiteSheet === "2G" ? scoped2G : [...scoped5G, ...scoped4G, ...scoped2G];
+          const uniqueSiteCount = new Set([...scoped5G, ...scoped4G, ...scoped2G].map(r => (r.siteId || "").toUpperCase()).filter(Boolean)).size;
+
+          if (rowsToRender.length === 0) {
+            if (statusEl) statusEl.innerHTML = `<span class="site-notfound-badge">Cluster ${escapeHtmlSafe(selectedGlobalCluster)}: 0 data ditemukan.</span>`;
+            tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Tidak ada data site pada Cluster ${escapeHtmlSafe(selectedGlobalCluster)}</td></tr>`;
+          } else {
+            const shownNote = rowsToRender.length > 120 ? ` (tampil 120/${rowsToRender.length})` : "";
+            if (statusEl) statusEl.innerHTML = `<span class="site-found-badge">✓ Cluster ${escapeHtmlSafe(selectedGlobalCluster)}: ${uniqueSiteCount} site • ${scoped5G.length + scoped4G.length + scoped2G.length} baris${shownNote}</span>`;
+            tbodyEl.innerHTML = renderDataSiteRowsHtml(rowsToRender, cols);
+          }
+          return;
+        }
+
+        document.getElementById("cntSheet5G").textContent = 0;
+        document.getElementById("cntSheet4G").textContent = 0;
+        document.getElementById("cntSheet2G").textContent = 0;
+        document.getElementById("cntSheetAll").textContent = 0;
+
+        if (statusEl) {
+          if (selectedGlobalCluster !== "ALL" && !anyMasterCluster) {
+            statusEl.innerHTML = `<span class="site-warn-badge">Cluster ${escapeHtmlSafe(selectedGlobalCluster)} aktif — data Sheet belum memiliki kolom cluster, ketik site_id untuk mencari.</span>`;
+          } else {
+            statusEl.innerHTML = `Masukkan <strong>site_id</strong> untuk menampilkan data sheet 2G, 4G, 5G dan mengarahkan peta.`;
+          }
+        }
+        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Ketik site_id pada kotak pencarian di atas</td></tr>`;
+        return;
+      }
+
+      const matchRow = (row) => (row.siteId || "").toUpperCase().includes(query) || (row.btsName || "").toUpperCase().includes(query);
+      const matched5G = scoped5G.filter(matchRow);
+      const matched4G = scoped4G.filter(matchRow);
+      const matched2G = scoped2G.filter(matchRow);
 
       document.getElementById("cntSheet5G").textContent = matched5G.length;
       document.getElementById("cntSheet4G").textContent = matched4G.length;
       document.getElementById("cntSheet2G").textContent = matched2G.length;
       document.getElementById("cntSheetAll").textContent = matched5G.length + matched4G.length + matched2G.length;
 
-      const cols = SHEET_COLUMNS_CONFIG[activeDataSiteSheet] || DATA_SITE_COLUMNS;
-      theadEl.innerHTML = `<tr>${cols.map(c => `<th>${c.label}</th>`).join("")}</tr>`;
-
-      if (!query) {
-        lastAutoZoomedSiteKey = "";
-        if (statusEl) statusEl.innerHTML = `Masukkan <strong>site_id</strong> untuk menampilkan data sheet 2G, 4G, 5G dan mengarahkan peta.`;
-        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Ketik site_id pada kotak pencarian di atas</td></tr>`;
-        return;
-      }
-
       let rowsToRender = activeDataSiteSheet === "5G" ? matched5G : activeDataSiteSheet === "4G" ? matched4G : activeDataSiteSheet === "2G" ? matched2G : [...matched5G, ...matched4G, ...matched2G];
       const allMatches = [...matched5G, ...matched4G, ...matched2G];
 
       if (allMatches.length === 0) {
-        if (statusEl) statusEl.innerHTML = `<span class="site-notfound-badge">site_id "${query}" tidak ditemukan di sheet 2G, 4G, maupun 5G.</span>`;
-        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Data tidak ditemukan untuk "${query}"</td></tr>`;
+        const existsOtherCluster = selectedGlobalCluster !== "ALL" && anyMasterCluster &&
+          [...datasets["5G"], ...datasets["4G"], ...datasets["2G"]].some(matchRow);
+        const msg = existsOtherCluster
+          ? `site_id "${escapeHtmlSafe(query)}" tidak termasuk Cluster ${escapeHtmlSafe(selectedGlobalCluster)} (ubah filter Cluster ke All).`
+          : `site_id "${escapeHtmlSafe(query)}" tidak ditemukan di sheet 2G, 4G, maupun 5G.`;
+        if (statusEl) statusEl.innerHTML = `<span class="site-notfound-badge">${msg}</span>`;
+        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Data tidak ditemukan untuk "${escapeHtmlSafe(query)}"</td></tr>`;
         return;
       }
 
       const exactMatch = allMatches.find(r => (r.siteId || "").toUpperCase() === query) || allMatches[0];
       const uniqueSiteIds = [...new Set(allMatches.map(r => (r.siteId || "").toUpperCase()).filter(Boolean))];
-      if (statusEl) statusEl.innerHTML = `<span class="site-found-badge">✓ Ditemukan ${allMatches.length} baris (${uniqueSiteIds.slice(0, 3).join(", ")}${uniqueSiteIds.length > 3 ? "..." : ""})</span>`;
+      const clusterTag = selectedGlobalCluster !== "ALL" && anyMasterCluster ? ` [${escapeHtmlSafe(selectedGlobalCluster)}]` : "";
+      if (statusEl) statusEl.innerHTML = `<span class="site-found-badge">✓ Ditemukan ${allMatches.length} baris${clusterTag} (${escapeHtmlSafe(uniqueSiteIds.slice(0, 3).join(", "))}${uniqueSiteIds.length > 3 ? "..." : ""})</span>`;
 
       if (exactMatch && exactMatch.siteId) {
         const matchedNeName = exactMatch.btsName || exactMatch.neName || exactMatch.siteId;
@@ -746,7 +1088,7 @@
       }
 
       if (triggerAutoZoom && exactMatch) {
-        const zoomKey = `${exactMatch.siteId}_${query}`;
+        const zoomKey = `${selectedGlobalCluster}_${exactMatch.siteId}_${query}`;
         if (lastAutoZoomedSiteKey !== zoomKey) {
           const coordInfo = resolveCoordinatesForSiteRow(exactMatch);
           if (coordInfo) {
@@ -757,26 +1099,11 @@
       }
 
       if (rowsToRender.length === 0) {
-        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Tidak ada data pada tab sheet ${activeDataSiteSheet} untuk "${query}"</td></tr>`;
+        tbodyEl.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:16px;">Tidak ada data pada tab sheet ${escapeHtmlSafe(activeDataSiteSheet)} untuk "${escapeHtmlSafe(query)}"</td></tr>`;
         return;
       }
 
-      tbodyEl.innerHTML = rowsToRender.slice(0, 120).map(row => {
-        const cellsHtml = cols.map(col => {
-          const rawVal = row[col.key] !== undefined && row[col.key] !== null && row[col.key] !== "" ? row[col.key] : "-";
-          if (col.key === "teknologi") {
-            const upperT = String(rawVal).toUpperCase();
-            const pillCls = upperT.includes("5G") ? "tech-5G" : upperT.includes("2G") ? "tech-2G" : "tech-4G";
-            return `<td><span class="tech-pill ${pillCls}">${rawVal}</span></td>`;
-          }
-          if (col.key === "siteId") return `<td><strong>${rawVal}</strong></td>`;
-          if (col.key === "azimuth" && rawVal !== "-") return `<td style="color:#38bdf8;font-weight:700;">${rawVal}°</td>`;
-          return `<td>${rawVal}</td>`;
-        }).join("");
-        const safeSiteId = String(row.siteId || "").replace(/'/g, "\\'");
-        const safeNeName = String(row.btsName || row.neName || row.siteId || "").replace(/'/g, "\\'");
-        return `<tr onclick="zoomToSiteById('${safeSiteId}'); syncBoardSheetBySiteId('${safeSiteId}', false, '${safeNeName}');">${cellsHtml}</tr>`;
-      }).join("");
+      tbodyEl.innerHTML = renderDataSiteRowsHtml(rowsToRender, cols);
     }
 
     const KmlCacheDB = {
@@ -826,6 +1153,8 @@
     };
 
     function setKmlStatus(text, state = "idle") {
+      gcellBaseStatusText = text;
+      gcellBaseStatusState = state;
       const statusText = document.getElementById("kmlStatusText");
       const statusDot = document.getElementById("kmlStatusDot");
       const clearBtn = document.getElementById("btnKmlClear");
@@ -835,6 +1164,29 @@
         statusDot.style.boxShadow = state === "idle" ? "none" : `0 0 8px ${statusDot.style.background}`;
       }
       if (clearBtn) clearBtn.style.display = (gcellSectors.length > 0 || gcellSitePoints.length > 0) ? "inline-flex" : "none";
+    }
+
+    function updateFilteredStatusBanner(filteredInfo) {
+      const statusText = document.getElementById("kmlStatusText");
+      const statusDot = document.getElementById("kmlStatusDot");
+      if (!statusText || gcellSectors.length === 0 && gcellSitePoints.length === 0) return;
+
+      if (filteredInfo.mode === "ALL") {
+        statusText.textContent = gcellBaseStatusText;
+        if (statusDot) {
+          statusDot.style.background = gcellBaseStatusState === "active" ? "#10b981" : gcellBaseStatusState === "loading" ? "#38bdf8" : "#64748b";
+        }
+      } else if (filteredInfo.mode === "FILTERED") {
+        const srcHint = filteredInfo.hasOwnCluster ? "" : " (mapping Dapot)";
+        statusText.textContent = `Cluster ${selectedGlobalCluster}: ${filteredInfo.sectors.length.toLocaleString()} sektor & ${filteredInfo.sitePoints.length.toLocaleString()} site${srcHint}`;
+        if (statusDot) statusDot.style.background = "#facc15";
+      } else if (filteredInfo.mode === "UNMAPPED") {
+        statusText.textContent = `Cluster ${selectedGlobalCluster}: belum ada tag cluster di GCell (tampil semua ${gcellSitePoints.length.toLocaleString()} site)`;
+        if (statusDot) statusDot.style.background = "#f97316";
+      } else {
+        statusText.textContent = `Cluster ${selectedGlobalCluster}: 0 sektor & 0 site yang cocok`;
+        if (statusDot) statusDot.style.background = "#ef4444";
+      }
     }
 
     async function clearSavedKmlCache() {
@@ -852,6 +1204,7 @@
         const bw = parseFloat(s.beamwidth) || 65;
         return {
           ...s,
+          cluster: extractClusterField(s) || "",
           neName: s.neName || s.btsName || s.siteId, cellName: s.cellName || s.ci || "-",
           electricalTilt: s.electricalTilt || s.eTilt || "-", mechanicalTilt: s.mechanicalTilt || s.mTilt || "-", height: s.height || s.antennaHeight || "-",
           coords: (Array.isArray(s.coords) && s.coords.length >= 3) ? s.coords : (!isNaN(az) ? computeSectorCoords(s.lat, s.lng, az, bw, rad) : null),
@@ -896,9 +1249,12 @@
         if (!isNaN(lat) && !isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng, label: `${lat.toFixed(5)}, ${lng.toFixed(5)}` };
       }
       const target = cleaned.toUpperCase();
-      const pt = gcellSitePoints.find(p => p.siteId && p.siteId.toUpperCase().includes(target));
+      const filtered = getFilteredGcellData();
+      const pt = filtered.sitePoints.find(p => p.siteId && p.siteId.toUpperCase().includes(target)) ||
+                 gcellSitePoints.find(p => p.siteId && p.siteId.toUpperCase().includes(target));
       if (pt) return { lat: pt.lat, lng: pt.lng, label: `${pt.siteId} (${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)})` };
-      const sec = gcellSectors.find(s => s.siteId && s.siteId.toUpperCase().includes(target));
+      const sec = filtered.sectors.find(s => s.siteId && s.siteId.toUpperCase().includes(target)) ||
+                  gcellSectors.find(s => s.siteId && s.siteId.toUpperCase().includes(target));
       if (sec) return { lat: sec.lat, lng: sec.lng, label: `${sec.siteId} (${sec.lat.toFixed(5)}, ${sec.lng.toFixed(5)})` };
       return null;
     }
@@ -1175,6 +1531,7 @@
         const remoteVersion = `${meta.fileId}_${meta.updatedTime}`;
         if (!forceDownload && hasLocalCache && cached.driveVersion === remoteVersion) {
           setKmlStatus(`Siap (${cached.scope || "ALL"}): ${gcellSectors.length.toLocaleString()} sektor & ${gcellSitePoints.length.toLocaleString()} site (${cached.updatedAt || "-"})`, "active");
+          updateFilteredStatusBanner(getFilteredGcellData());
           return true;
         }
         if (meta.fileType === "json" || (meta.fileName && meta.fileName.toLowerCase().endsWith(".json"))) {
@@ -1240,6 +1597,13 @@
 
       azimuthMap.on("moveend zoomend", () => { renderVisibleAzimuth(); if (lockedCompassState) renderGeographicCompass(); });
       setupRulerEvents();
+
+      const mapEl = document.getElementById("jatimAzimuthMap");
+      if (typeof ResizeObserver !== "undefined" && mapEl) {
+        new ResizeObserver(() => {
+          if (azimuthMap) azimuthMap.invalidateSize();
+        }).observe(mapEl);
+      }
       setTimeout(() => azimuthMap.invalidateSize(), 350);
     }
 
@@ -1260,19 +1624,26 @@
     function renderVisibleAzimuth() {
       if (!azimuthMap || !sectorLayerGroup) return;
       sectorLayerGroup.clearLayers(); towerDotLayerGroup.clearLayers(); labelLayerGroup.clearLayers();
+
+      const filtered = getFilteredGcellData();
+      updateFilteredStatusBanner(filtered);
+
       const show5G = document.getElementById("chk5G").checked, show4G = document.getElementById("chk4G").checked, show2G = document.getElementById("chk2G").checked, showLabels = document.getElementById("chkLabels").checked;
       const bounds = azimuthMap.getBounds().pad(0.25), zoom = azimuthMap.getZoom();
-      for (const sec of gcellSectors) {
+
+      for (const sec of filtered.sectors) {
         if ((sec.tech === "5G" && !show5G) || (sec.tech === "4G" && !show4G) || (sec.tech === "2G" && !show2G)) continue;
         if (!bounds.contains([sec.lat, sec.lng]) || !sec.coords) continue;
+        const resolvedCl = resolveItemCluster(sec);
+        const clusterLine = resolvedCl ? `<br>Cluster: <strong>${escapeHtmlSafe(resolvedCl)}</strong>` : "";
         L.polygon(sec.coords, { renderer: canvasRenderer, color: sec.color, weight: zoom >= 14 ? 2.2 : 1.6, fillColor: sec.color, fillOpacity: 0.18 })
-          .bindPopup(`<strong>${sec.siteId}</strong> — ${sec.btsName}<br>Band: ${sec.band} | Azimuth: ${sec.azimuth}°`)
+          .bindPopup(`<strong>${escapeHtmlSafe(sec.siteId)}</strong> — ${escapeHtmlSafe(sec.btsName)}${clusterLine}<br>Band: ${escapeHtmlSafe(sec.band)} | Azimuth: ${escapeHtmlSafe(sec.azimuth)}°`)
           .addTo(sectorLayerGroup);
       }
-      for (const pt of gcellSitePoints) {
+      for (const pt of filtered.sitePoints) {
         if (!bounds.contains([pt.lat, pt.lng])) continue;
         if (zoom >= 10) L.circleMarker([pt.lat, pt.lng], { renderer: canvasRenderer, radius: 3, color: "#0f172a", weight: 1, fillColor: "#facc15", fillOpacity: 0.95 }).addTo(towerDotLayerGroup);
-        if (showLabels && zoom >= 11.5) L.marker([pt.lat, pt.lng], { icon: L.divIcon({ className: "gcell-site-label", html: `<span>${pt.neName || pt.siteId}</span>`, iconSize: [140, 14], iconAnchor: [-6, 7] }), interactive: false }).addTo(labelLayerGroup);
+        if (showLabels && zoom >= 11.5) L.marker([pt.lat, pt.lng], { icon: L.divIcon({ className: "gcell-site-label", html: `<span>${escapeHtmlSafe(pt.neName || pt.siteId)}</span>`, iconSize: [140, 14], iconAnchor: [-6, 7] }), interactive: false }).addTo(labelLayerGroup);
       }
     }
 
@@ -1288,8 +1659,13 @@
     }
 
     function fitMapToLoadedGcell() {
-      if (!azimuthMap || gcellSitePoints.length === 0) return;
-      const bounds = L.latLngBounds(gcellSitePoints.slice(0, 2000).map(p => [p.lat, p.lng]));
+      if (!azimuthMap) return;
+      const filtered = getFilteredGcellData();
+      const targetPoints = filtered.sitePoints.length > 0
+        ? filtered.sitePoints
+        : filtered.sectors;
+      if (targetPoints.length === 0) return;
+      const bounds = L.latLngBounds(targetPoints.slice(0, 2000).map(p => [p.lat, p.lng]));
       if (bounds.isValid()) azimuthMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
     }
 
@@ -1306,15 +1682,35 @@
     function zoomToSiteById(rawId) {
       const target = (rawId || "").trim().toUpperCase();
       if (!target || !azimuthMap) return;
-      const pt = gcellSitePoints.find(p => (p.siteId || "").toUpperCase().includes(target));
-      if (pt) focusMapOnTargetSite({ lat: pt.lat, lng: pt.lng, siteId: pt.siteId, neName: pt.neName }, null);
+      const filtered = getFilteredGcellData();
+      const pt = filtered.sitePoints.find(p => (p.siteId || "").toUpperCase().includes(target)) ||
+                 gcellSitePoints.find(p => (p.siteId || "").toUpperCase().includes(target));
+      if (pt) {
+        focusMapOnTargetSite({ lat: pt.lat, lng: pt.lng, siteId: pt.siteId, neName: pt.neName }, null);
+      } else {
+        const sec = filtered.sectors.find(s => (s.siteId || "").toUpperCase().includes(target)) ||
+                    gcellSectors.find(s => (s.siteId || "").toUpperCase().includes(target));
+        if (sec) focusMapOnTargetSite({ lat: sec.lat, lng: sec.lng, siteId: sec.siteId, neName: sec.neName || sec.btsName }, null);
+      }
     }
 
-    function resetJatimMap() { if (azimuthMap) azimuthMap.setView(JATIM_CENTER, JATIM_ZOOM); }
+    function resetJatimMap() {
+      if (!azimuthMap) return;
+      if (selectedGlobalCluster !== "ALL") {
+        const filtered = getFilteredGcellData();
+        if (filtered.mode === "FILTERED" && (filtered.sitePoints.length > 0 || filtered.sectors.length > 0)) {
+          fitMapToLoadedGcell();
+          return;
+        }
+      }
+      azimuthMap.setView(JATIM_CENTER, JATIM_ZOOM);
+    }
 
     window.addEventListener("DOMContentLoaded", async () => {
+      updateClusterBadges();
       initJatimAzimuthMap();
       renderDataSiteResults(false);
+      requestActiveFilterFromParent();
       syncBoardSheetBySiteId("", true);
       await restoreSavedKmlFromCache();
       await syncFromGoogleDrive(false);
