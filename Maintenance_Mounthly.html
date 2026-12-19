@@ -219,6 +219,7 @@
     .st-progress  { background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); }
     .st-submitted { background: rgba(234, 179, 8, 0.25); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.45); }
     .st-new       { background: rgba(249, 115, 22, 0.25); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.45); }
+    .st-reject    { background: rgba(239, 68, 68, 0.25); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
     .st-other     { background: rgba(148, 163, 184, 0.22); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }
 
     .table-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 10.5px; color: var(--text-secondary); }
@@ -499,6 +500,7 @@
   let donutRcChart = null;
   let trendSubmitChartInstance = null;
   let searchDebounceTimer = null;
+  let tableRenderRafId = null;
 
   let colFilters = { category: 'ALL', site: '', cluster: 'ALL', ticket: '', status: 'ALL' };
   let colSort = { field: null, dir: 'asc' };
@@ -518,10 +520,8 @@
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   }
 
-  // Default langsung ke bulan berjalan saat ini
   let selectedGlobalMonth = getCurrentMonthYm();
 
-  // Plugin kustom Chart.js untuk menampilkan angka jumlah submit langsung di atas titik tanggal (> 0)
   const submitDataLabelsPlugin = {
     id: 'submitDataLabels',
     afterDatasetsDraw(chart) {
@@ -565,8 +565,39 @@
       .replace(/'/g, '&#39;');
   }
 
+  function normalizeHeaderKey(key) {
+    return String(key || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
+  function getDynamicFieldByPriority(obj, preferredKeys, priorityMatchers) {
+    if (!obj || typeof obj !== 'object') return '';
+
+    for (const key of preferredKeys) {
+      if (obj[key] !== undefined && obj[key] !== null && String(obj[key]).trim() !== '') {
+        return String(obj[key]).trim();
+      }
+    }
+
+    const entries = Object.keys(obj).map(raw => ({ raw, norm: normalizeHeaderKey(raw) }));
+    for (const matcher of priorityMatchers) {
+      for (const { raw, norm } of entries) {
+        if (matcher(norm)) {
+          const val = obj[raw];
+          if (val !== undefined && val !== null && String(val).trim() !== '') {
+            return String(val).trim();
+          }
+        }
+      }
+    }
+    return '';
+  }
+
   function normalizeDateStr(dStr) {
-    const parts = String(dStr || '').trim().split(/[-/]/);
+    const dateOnly = String(dStr || '').trim().split(/[T\s]/)[0];
+    const parts = dateOnly.split(/[-/]/);
     if (parts.length === 3) {
       if (parts[0].length === 4) {
         return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
@@ -592,6 +623,14 @@
     return (MONTH_SHORT_ID[idx] || m) + ' ' + y;
   }
 
+  // Mengecualikan status Takeout / Take Out / Take-Out dari seluruh perhitungan & tampilan
+  function isTakeoutStatus(statusStr) {
+    const s = String(statusStr || '').toUpperCase().replace(/\s+/g, ' ').trim();
+    return /TAKE\s*-?\s*OUT/.test(s);
+  }
+
+  // Belum: Assigned, New, Inprogres, Reject (serta status kosong)
+  // Sudah: selain itu semua (Takeout sudah difilter di normalizeRecords)
   function isCompletedTicket(statusStr) {
     const s = String(statusStr || '').toUpperCase().replace(/\s+/g, ' ').trim();
     if (!s) return false;
@@ -601,23 +640,75 @@
       s.includes('IN PROGRESS') ||
       s.includes('INPROGRES') ||
       s.includes('PROGRES') ||
+      s.includes('REJECT') ||
       s === 'NEW' ||
       /\bNEW\b/.test(s);
     return !isBelum;
   }
 
+  const SITE_ID_MATCHERS = [
+    (k) => /^(site id|id site|siteid|site code|kode site)$/.test(k),
+    (k) => k.includes('site') && /(id|code|kode)/.test(k) && !/(name|nama|status|type|tipe)/.test(k)
+  ];
+
+  const SITE_NAME_MATCHERS = [
+    (k) => /^(site name|nama site|sitename)$/.test(k),
+    (k) => k.includes('site') && /(name|nama)/.test(k)
+  ];
+
+  const TICKET_NO_MATCHERS = [
+    (k) => /^(ticket no|ticket nomor|nomor ticket|nomor tiket|no ticket|no tiket|ticket number|ticketnum|ticket id|id ticket|tt number|no tt|ticket|tiket)$/.test(k),
+    (k) => /(tick?et|tiket|\btt\b)/.test(k) && /(no|nomor|number|num|id|kode|code)/.test(k) && !/(status|date|tgl|tanggal|time|waktu|type|tipe|cat|kategori|name|nama|remark|desc|note|ket)/.test(k)
+  ];
+
+  const STATUS_MATCHERS = [
+    (k) => /^(ticket status|status ticket|status tiket|tiket status|status)$/.test(k),
+    (k) => /^(status code|statuscode)$/.test(k) || (k.includes('status') && k.includes('code')),
+    (k) => k.includes('status') && !/(date|tgl|tanggal|time|waktu|remark|note|ket|keterangan|desc|reason|owner|pic|name|nama|site)/.test(k)
+  ];
+
+  const CLUSTER_MATCHERS = [
+    (k) => /^(cluster|klaster|area|sub area|nop)$/.test(k)
+  ];
+
+  const SUBMIT_DATE_MATCHERS = [
+    (k) => /^(submit date|tgl submit|tanggal submit|date)$/.test(k),
+    (k) => /(submit|create|open|report|visit|input)/.test(k) && /(date|tgl|tanggal)/.test(k),
+    (k) => /^(date|tgl|tanggal)$/.test(k)
+  ];
+
   function normalizeRecords(records) {
-    return (records || []).map(r => {
-      const siteId = String(r.siteId || '');
-      const siteName = String(r.siteName || '');
-      const ticketNo = String(r.ticketNo || r.ticketNumber || '');
-      const cluster = String(r.cluster || '');
-      const ticketStatus = String(r.ticketStatus || r.status || '');
-      const category = String(r.category || '');
-      const normDate = normalizeDateStr(r.submitDate || r.date || '');
+    const normalized = [];
+    const list = records || [];
+
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r || typeof r !== 'object') continue;
+
+      const rawCategory = getDynamicFieldByPriority(r, ['category'], [
+        (k) => /^(category|kategori)$/.test(k)
+      ]);
+      const catLower = rawCategory.toLowerCase();
+      let category = rawCategory;
+      if (catLower === 'maintenance site' || catLower === 'pm site') category = 'Maintenance Site';
+      else if (catLower === 'maintenance genset' || catLower === 'pm genset') category = 'Maintenance Genset';
+      else if (catLower === 'rh visit') category = 'RH Visit';
+
+      // Pencarian key dinamis (khususnya menjaga RH Visit bila key header mentah bergeser)
+      const siteId = getDynamicFieldByPriority(r, ['siteId'], SITE_ID_MATCHERS);
+      const siteName = getDynamicFieldByPriority(r, ['siteName'], SITE_NAME_MATCHERS);
+      const ticketNo = getDynamicFieldByPriority(r, ['ticketNo', 'ticketNumber'], TICKET_NO_MATCHERS);
+      const cluster = getDynamicFieldByPriority(r, ['cluster'], CLUSTER_MATCHERS);
+      const ticketStatus = getDynamicFieldByPriority(r, ['ticketStatus', 'status'], STATUS_MATCHERS);
+      const rawDate = getDynamicFieldByPriority(r, ['submitDate', 'date'], SUBMIT_DATE_MATCHERS);
+
+      // Abaikan status Takeout sepenuhnya
+      if (isTakeoutStatus(ticketStatus)) continue;
+
+      const normDate = normalizeDateStr(rawDate);
       const submitYm = normDate ? normDate.slice(0, 7) : '';
 
-      return {
+      normalized.push({
         ...r,
         siteId,
         siteName,
@@ -631,8 +722,10 @@
         _siteLower: (siteId + ' ' + siteName).toLowerCase(),
         _ticketLower: ticketNo.toLowerCase(),
         _searchIndex: (siteId + ' ' + siteName + ' ' + ticketNo + ' ' + cluster + ' ' + ticketStatus).toLowerCase()
-      };
-    });
+      });
+    }
+
+    return normalized;
   }
 
   function hydrateFromCache() {
@@ -694,10 +787,6 @@
     applyFilters();
   }
 
-  // Tiket yang masuk dalam scope bulan aktif:
-  // - Jika 'ALL': semua tiket masuk
-  // - Jika bulan berjalan dipilih: tiket dengan tanggal bulan berjalan + tiket aktif yang belum memiliki tanggal submit
-  // - Jika bulan lain dipilih: tiket yang tanggal submit-nya pada bulan tersebut
   function isRecordInSelectedMonth(r, currentYm) {
     if (selectedGlobalMonth === 'ALL') return true;
     if (r._submitYm) return r._submitYm === selectedGlobalMonth;
@@ -904,7 +993,6 @@
     for (let i = 0; i < allRecords.length; i++) {
       const r = allRecords[i];
 
-      // Data grafik tren tetap mengumpulkan seluruh tanggal submit
       if (r.submitDate) {
         if (!dateStatsMap[r.submitDate]) dateStatsMap[r.submitDate] = { site: 0, genset: 0, rh: 0 };
         if (r.category === 'Maintenance Site') dateStatsMap[r.submitDate].site++;
@@ -912,7 +1000,6 @@
         else if (r.category === 'RH Visit') dateStatsMap[r.submitDate].rh++;
       }
 
-      // Filter bulan global diterapkan ke semua KPI, Progress Cluster, Donut, & Tabel
       if (!isRecordInSelectedMonth(r, currentYm)) continue;
 
       if (r.category === 'Maintenance Site') {
@@ -999,7 +1086,7 @@
       } else {
         sortedDates.forEach(d => {
           const stat = dateStatsMap[d];
-          dayLabels.push(d.slice(5)); // MM-DD
+          dayLabels.push(d.slice(5));
           fullDates.push(d);
           siteCounts.push(stat.site);
           gensetCounts.push(stat.genset);
@@ -1156,6 +1243,7 @@
     const s = String(st || '').toUpperCase().replace(/\s+/g, ' ').trim();
     let cls = 'st-closed';
     if (!s || s === '-') cls = 'st-other';
+    else if (s.includes('REJECT')) cls = 'st-reject';
     else if (s.includes('PROGRES')) cls = 'st-progress';
     else if (s.includes('ASSIGN') || s.includes('ASSING')) cls = 'st-submitted';
     else if (s === 'NEW' || /\bNEW\b/.test(s)) cls = 'st-new';
@@ -1175,6 +1263,11 @@
   }
 
   function renderAllCombinedTable(list) {
+    if (tableRenderRafId !== null) {
+      cancelAnimationFrame(tableRenderRafId);
+      tableRenderRafId = null;
+    }
+
     const body = document.getElementById('allCombinedBody');
     document.getElementById('allTableCountInfo').textContent = `Menampilkan ${list.length} tiket (${formatMonthLabel(selectedGlobalMonth)})`;
 
@@ -1188,8 +1281,9 @@
       body.innerHTML = list.map(buildRowHtml).join('');
     } else {
       body.innerHTML = list.slice(0, INITIAL_BATCH).map(buildRowHtml).join('');
-      requestAnimationFrame(() => {
+      tableRenderRafId = requestAnimationFrame(() => {
         body.insertAdjacentHTML('beforeend', list.slice(INITIAL_BATCH).map(buildRowHtml).join(''));
+        tableRenderRafId = null;
       });
     }
   }
